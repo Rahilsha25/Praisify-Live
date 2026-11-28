@@ -2,6 +2,8 @@
 
 Praisify is a React app for collecting and displaying testimonials. Its dashboard includes review insights with date, rating, collection-link, and approval filters, plus CSV and Excel report downloads. Create labeled collection links to compare feedback sources. Existing reviews collected before source links were added appear as “Legacy / untagged.” The included Express backend stores app data in local SQLite during development and can use PostgreSQL in production.
 
+The site includes Privacy, Terms, Refunds & Cancellation, and Contact pages. Reviewers can optionally consent to public display; a testimonial appears in a Praisify widget only when the reviewer has opted in and the account owner has approved it. Existing testimonials without recorded public-display consent are not shown in public widgets. Have the policy text reviewed for the jurisdictions where you operate before making legal-compliance claims.
+
 ## Run locally
 
 1. Install frontend dependencies from the project root:

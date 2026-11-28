@@ -359,10 +359,18 @@ export default function Landing() {
         <FinalCTA />
       </main>
       <footer className="border-t border-slate-200 bg-white px-5 py-7 sm:px-8">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-sm text-slate-500 sm:flex-row">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-sm text-slate-500 lg:flex-row">
           <Link to="/" className="font-display text-lg font-extrabold tracking-tight text-slate-900">Praisify<span className="text-amber-500">.</span></Link>
-          <p>© {new Date().getFullYear()} Praisify. Make good things easy to share.</p>
-          <Link to="/sign-in" className="font-medium text-slate-600 hover:text-indigo-700">Sign in <ArrowUpRight className="inline h-3.5 w-3.5" /></Link>
+          <nav aria-label="Legal pages" className="flex flex-wrap justify-center gap-x-5 gap-y-2">
+            <Link to="/privacy" className="hover:text-indigo-700">Privacy</Link>
+            <Link to="/terms" className="hover:text-indigo-700">Terms</Link>
+            <Link to="/refunds" className="hover:text-indigo-700">Refunds &amp; cancellation</Link>
+            <Link to="/contact" className="hover:text-indigo-700">Contact</Link>
+          </nav>
+          <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-4">
+            <p>© {new Date().getFullYear()} Praisify. Make good things easy to share.</p>
+            <Link to="/sign-in" className="font-medium text-slate-600 hover:text-indigo-700">Sign in <ArrowUpRight className="inline h-3.5 w-3.5" /></Link>
+          </div>
         </div>
       </footer>
     </div>

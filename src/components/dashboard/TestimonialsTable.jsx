@@ -50,7 +50,14 @@ const Row = ({ t, onToggle, onDelete }) => (
       {t.answers?.length > 0 && <p className="mt-1 text-xs font-medium text-indigo-600">+{t.answers.length} answer{t.answers.length > 1 ? "s" : ""}</p>}
     </TableCell>
     <TableCell className="whitespace-nowrap text-slate-500">{new Date(t.created_at).toLocaleDateString()}</TableCell>
-    <TableCell><StatusBadge approved={t.is_approved} id={t.id} /></TableCell>
+    <TableCell>
+      <div className="space-y-1">
+        <StatusBadge approved={t.is_approved} id={t.id} />
+        <p className={`text-[10px] ${t.public_display_consent ? "text-emerald-700" : "text-slate-500"}`}>
+          {t.public_display_consent ? "Public sharing allowed" : "Private — no consent"}
+        </p>
+      </div>
+    </TableCell>
     <TableCell>
       <div className="flex items-center justify-end gap-3">
         <Switch checked={t.is_approved} onCheckedChange={() => onToggle(t)} data-testid={`approve-toggle-${t.id}`} aria-label="Approve or hide" />
@@ -68,7 +75,7 @@ export const TestimonialsTable = ({ items, totalCount = items.length, loading, o
         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700"><MessageSquareQuote className="h-4 w-4" /></span>
         <div>
           <h2 className="font-display text-base font-bold text-slate-950 md:text-lg">Testimonials</h2>
-          <p className="mt-0.5 text-xs text-slate-500">Review, approve, and manage your customer stories.</p>
+          <p className="mt-0.5 text-xs text-slate-500">Review, approve, and manage your customer stories. Public display also needs reviewer permission.</p>
         </div>
       </div>
       {tier === "free" ? (

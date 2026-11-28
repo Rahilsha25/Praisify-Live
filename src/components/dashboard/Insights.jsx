@@ -31,7 +31,7 @@ function collectionUrl(profileId, sourceId) {
   return url.toString();
 }
 
-export const Insights = ({ items, sources, profileId, filters, setFilters, onSourceCreated }) => {
+export const Insights = ({ items, sources, profileId, filters, setFilters, onSourceCreated, onShareRecorded }) => {
   const api = useAuthedApi();
   const [sourceName, setSourceName] = useState("");
   const [exportScope, setExportScope] = useState("filtered");
@@ -116,9 +116,16 @@ export const Insights = ({ items, sources, profileId, filters, setFilters, onSou
   const copyLink = async (sourceId) => {
     try {
       await navigator.clipboard.writeText(collectionUrl(profileId, sourceId));
-      toast.success("Collection link copied");
     } catch {
       toast.error("Could not copy the collection link");
+      return;
+    }
+    try {
+      const progress = await api("post", "/onboarding/share-link");
+      onShareRecorded?.(progress);
+      toast.success("Collection link copied");
+    } catch {
+      toast.error("Link copied, but checklist progress could not be saved");
     }
   };
 

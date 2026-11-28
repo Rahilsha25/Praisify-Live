@@ -7,6 +7,7 @@ export default function PublicWidget() {
   const { profileId } = useParams();
   const [data, setData] = useState(null);
   const [missing, setMissing] = useState(false);
+  const embedded = window.self !== window.top;
 
   // Iframe embed: keep the page transparent so the host site's background shows through.
   useEffect(() => {
@@ -16,8 +17,10 @@ export default function PublicWidget() {
 
   // Public fetch: approved testimonials (already filtered/sorted by the owner's settings), summary and tier.
   useEffect(() => {
-    publicApi.get(`/widget/${profileId}`).then((r) => setData(r.data)).catch(() => setMissing(true));
-  }, [profileId]);
+    publicApi.get(`/widget/${profileId}`, { params: { embedded } })
+      .then((r) => setData(r.data))
+      .catch(() => setMissing(true));
+  }, [embedded, profileId]);
 
   if (missing) return <p className="p-6 text-center text-sm text-slate-500" data-testid="widget-not-found">Widget not found.</p>;
   if (!data) return null;

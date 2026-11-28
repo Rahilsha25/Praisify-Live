@@ -17,6 +17,11 @@ const SCHEMA = [
     accepting INTEGER NOT NULL DEFAULT 1,
     email_verified INTEGER NOT NULL DEFAULT 1,
     session_version INTEGER NOT NULL DEFAULT 0,
+    onboarding_form_completed_at TEXT,
+    onboarding_link_shared_at TEXT,
+    first_review_approved INTEGER NOT NULL DEFAULT 0,
+    widget_live_at TEXT,
+    activated_at TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS auth_tokens (
@@ -38,6 +43,7 @@ const SCHEMA = [
     rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
     answers TEXT NOT NULL DEFAULT '[]',
     is_approved INTEGER NOT NULL DEFAULT 0,
+    public_display_consent INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS testimonials_profile_created
@@ -84,9 +90,31 @@ function sqliteDatabase(databasePath) {
   if (!userColumns.some((column) => column.name === "session_version")) {
     connection.exec("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0");
   }
+  if (!userColumns.some((column) => column.name === "onboarding_form_completed_at")) {
+    connection.exec("ALTER TABLE users ADD COLUMN onboarding_form_completed_at TEXT");
+  }
+  if (!userColumns.some((column) => column.name === "onboarding_link_shared_at")) {
+    connection.exec("ALTER TABLE users ADD COLUMN onboarding_link_shared_at TEXT");
+  }
+  if (!userColumns.some((column) => column.name === "first_review_approved")) {
+    connection.exec("ALTER TABLE users ADD COLUMN first_review_approved INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!userColumns.some((column) => column.name === "widget_live_at")) {
+    connection.exec("ALTER TABLE users ADD COLUMN widget_live_at TEXT");
+  }
+  if (!userColumns.some((column) => column.name === "activated_at")) {
+    connection.exec("ALTER TABLE users ADD COLUMN activated_at TEXT");
+  }
+  connection.exec(`
+    UPDATE users SET first_review_approved = 1
+    WHERE EXISTS (SELECT 1 FROM testimonials WHERE profile_id = users.id AND is_approved = 1)
+  `);
   const columns = connection.prepare("PRAGMA table_info(testimonials)").all();
   if (!columns.some((column) => column.name === "source_id")) {
     connection.exec("ALTER TABLE testimonials ADD COLUMN source_id TEXT");
+  }
+  if (!columns.some((column) => column.name === "public_display_consent")) {
+    connection.exec("ALTER TABLE testimonials ADD COLUMN public_display_consent INTEGER NOT NULL DEFAULT 0");
   }
   connection.exec("CREATE INDEX IF NOT EXISTS testimonials_profile_source ON testimonials(profile_id, source_id)");
   return {
@@ -118,7 +146,17 @@ function postgresDatabase(databaseUrl) {
       for (const statement of SCHEMA) await pool.query(statement);
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 1");
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0");
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_form_completed_at TEXT");
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_link_shared_at TEXT");
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS first_review_approved INTEGER NOT NULL DEFAULT 0");
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS widget_live_at TEXT");
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS activated_at TEXT");
       await pool.query("ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS source_id TEXT");
+      await pool.query("ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS public_display_consent INTEGER NOT NULL DEFAULT 0");
+      await pool.query(`
+        UPDATE users SET first_review_approved = 1
+        WHERE EXISTS (SELECT 1 FROM testimonials WHERE profile_id = users.id AND is_approved = 1)
+      `);
       await pool.query("CREATE INDEX IF NOT EXISTS testimonials_profile_source ON testimonials(profile_id, source_id)");
     },
     async get(sql, params = []) {

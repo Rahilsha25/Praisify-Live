@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { inputCls, useThemeVars } from "@/lib/themes";
 import { errMsg } from "@/lib/api";
+import { Checkbox } from "@/components/ui/checkbox";
 import { QuestionField } from "./QuestionField";
 
 const isEmpty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
@@ -37,7 +39,13 @@ const Label = ({ htmlFor, children, optional }) => (
 // Themed, owner-customised feedback form. Used by the public page and the dashboard preview.
 export const FeedbackForm = ({ settings: f, onSubmit, fullScreen = false, showThanks = false }) => {
   const { vars } = useThemeVars(f);
-  const [form, setForm] = useState({ client_name: "", client_role: "", content: "", rating: 0 });
+  const [form, setForm] = useState({
+    client_name: "",
+    client_role: "",
+    content: "",
+    rating: 0,
+    public_display_consent: false,
+  });
   const [answers, setAnswers] = useState({});
   const [state, setState] = useState("idle");
   const [error, setError] = useState("");
@@ -79,6 +87,28 @@ export const FeedbackForm = ({ settings: f, onSubmit, fullScreen = false, showTh
               {f.questions.map((q) => (
                 <QuestionField key={q.id} q={q} value={answers[q.id]} onChange={(v) => { setAnswers({ ...answers, [q.id]: v }); setError(""); }} />
               ))}
+              <div className="space-y-3 rounded-xl border border-[var(--pf-border)] bg-[var(--pf-bg)] p-4 text-sm">
+                <p className="leading-6 text-[var(--pf-muted)]">
+                  Your submission and any answers to extra questions go to the business owner for review. Read our{" "}
+                  <Link to="/privacy" className="font-semibold underline underline-offset-2">Privacy Notice</Link>.
+                  If you opt in and the owner approves your testimonial, your name, role (if provided), rating, review,
+                  and submission date may appear in a public Praisify widget. Extra-question answers are not shown in the widget.
+                </p>
+                <div className="flex items-start gap-3">
+                  <Checkbox
+                    id="public-display-consent"
+                    checked={form.public_display_consent}
+                    onCheckedChange={(checked) => setForm((current) => ({ ...current, public_display_consent: checked === true }))}
+                    data-testid="public-display-consent"
+                  />
+                  <label htmlFor="public-display-consent" className="cursor-pointer leading-5">
+                    I give the business permission to display my testimonial publicly if it approves it. This is optional.
+                  </label>
+                </div>
+                {!form.public_display_consent && (
+                  <p className="pl-7 text-xs text-[var(--pf-muted)]">If you leave this unchecked, your testimonial will not appear in Praisify public widgets.</p>
+                )}
+              </div>
               {error && <p className="text-sm text-red-500" data-testid="submit-error">{error}</p>}
               <button type="submit" disabled={state !== "idle"} data-testid="submit-testimonial-btn"
                 className="flex h-11 w-full items-center justify-center rounded-lg text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"

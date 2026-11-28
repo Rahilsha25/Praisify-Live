@@ -313,7 +313,7 @@ describe("Praisify API", () => {
     const account = await signUp();
     const profileId = account.body.user.id;
 
-    const submission = await request(app).post(`/api/public/testimonials/${profileId}`)
+    const privateSubmission = await request(app).post(`/api/public/testimonials/${profileId}`)
       .send({
         client_name: "Maya Chen",
         client_role: "Founder",
@@ -322,28 +322,124 @@ describe("Praisify API", () => {
         answers: {},
       })
       .expect(201);
-    assert.equal(submission.body.is_approved, false);
+    assert.equal(privateSubmission.body.public_display_consent, false);
+    assert.equal(privateSubmission.body.is_approved, false);
+
+    const submission = await request(app).post(`/api/public/testimonials/${profileId}`)
+      .send({
+        client_name: "Jordan Lee",
+        client_role: "Founder",
+        content: "I consent to public display.",
+        rating: 4,
+        answers: {},
+        public_display_consent: true,
+      })
+      .expect(201);
+    assert.equal(submission.body.public_display_consent, true);
+    await db.run("UPDATE testimonials SET answers = ? WHERE id = ?", [
+      JSON.stringify([{ question_id: "private", label: "Private answer", value: "Only for the business" }]),
+      submission.body.id,
+    ]);
+
+    await db.run(`
+      INSERT INTO testimonials (
+        id, profile_id, client_name, client_role, content, rating, answers, is_approved, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, ["legacy-approved", profileId, "Legacy Reviewer", "", "Previously approved without consent.", 5, "[]", 1, new Date().toISOString()]);
 
     const list = await client.get("/api/testimonials").expect(200);
-    assert.equal(list.body.length, 1);
-    const testimonialId = list.body[0].id;
+    assert.equal(list.body.length, 3);
+    assert.equal(list.body.find((item) => item.id === privateSubmission.body.id).public_display_consent, false);
+    assert.equal(list.body.find((item) => item.id === submission.body.id).public_display_consent, true);
 
-    await client.patch(`/api/testimonials/${testimonialId}`)
+    await client.patch(`/api/testimonials/${privateSubmission.body.id}`)
+      .send({ is_approved: true })
+      .expect(200);
+    await client.patch(`/api/testimonials/${submission.body.id}`)
       .send({ is_approved: true })
       .expect(200);
     const widget = await request(app).get(`/api/public/widget/${profileId}`).expect(200);
     assert.equal(widget.body.testimonials.length, 1);
-    assert.deepEqual(widget.body.summary, { count: 1, average: 5 });
+    assert.equal(widget.body.testimonials[0].client_name, "Jordan Lee");
+    assert.equal("answers" in widget.body.testimonials[0], false);
+    assert.equal("public_display_consent" in widget.body.testimonials[0], false);
+    assert.deepEqual(widget.body.summary, { count: 1, average: 4 });
 
     const otherOwner = request.agent(app);
     assert.equal((await signUp(otherOwner, "other@example.com")).status, 201);
-    await otherOwner.patch(`/api/testimonials/${testimonialId}`)
+    await otherOwner.patch(`/api/testimonials/${submission.body.id}`)
       .send({ is_approved: false })
       .expect(404);
 
-    await client.delete(`/api/testimonials/${testimonialId}`).expect(204);
+    await client.delete(`/api/testimonials/${submission.body.id}`).expect(204);
     const emptyWidget = await request(app).get(`/api/public/widget/${profileId}`).expect(200);
     assert.equal(emptyWidget.body.testimonials.length, 0);
+  });
+
+  it("tracks onboarding milestones and activates only after an approved review and an embedded widget load", async () => {
+    const account = await signUp(client, "embed-first@example.com");
+    const profileId = account.body.user.id;
+    let profile = (await client.get("/api/me").expect(200)).body;
+    assert.equal(profile.first_review_approved, false);
+    assert.equal(profile.widget_live_at, null);
+    assert.equal(profile.activated_at, null);
+
+    profile = (await client.put("/api/me/form").send(profile.form_settings).expect(200)).body;
+    assert.ok(profile.onboarding_form_completed_at);
+    const shared = await client.post("/api/onboarding/share-link").expect(200);
+    assert.ok(shared.body.onboarding_link_shared_at);
+    assert.equal(
+      (await client.post("/api/onboarding/share-link").expect(200)).body.onboarding_link_shared_at,
+      shared.body.onboarding_link_shared_at,
+    );
+
+    await request(app).get(`/api/public/widget/${profileId}`).expect(200);
+    profile = (await client.get("/api/me").expect(200)).body;
+    assert.equal(profile.widget_live_at, null);
+
+    await request(app).get(`/api/public/widget/${profileId}?embedded=true`).expect(200);
+    profile = (await client.get("/api/me").expect(200)).body;
+    assert.ok(profile.widget_live_at);
+    assert.equal(profile.activated_at, null);
+
+    const submission = await request(app).post(`/api/public/testimonials/${profileId}`)
+      .send({
+        client_name: "Taylor",
+        content: "A first review.",
+        rating: 5,
+        answers: {},
+        public_display_consent: true,
+      })
+      .expect(201);
+    await client.patch(`/api/testimonials/${submission.body.id}`)
+      .send({ is_approved: true })
+      .expect(200);
+    profile = (await client.get("/api/me").expect(200)).body;
+    assert.equal(profile.first_review_approved, true);
+    assert.ok(profile.activated_at);
+
+    const approvalFirst = request.agent(app);
+    const second = await signUp(approvalFirst, "approval-first@example.com");
+    const secondId = second.body.user.id;
+    const secondSubmission = await request(app).post(`/api/public/testimonials/${secondId}`)
+      .send({
+        client_name: "Morgan",
+        content: "Another first review.",
+        rating: 5,
+        answers: {},
+        public_display_consent: true,
+      })
+      .expect(201);
+    await approvalFirst.patch(`/api/testimonials/${secondSubmission.body.id}`)
+      .send({ is_approved: true })
+      .expect(200);
+    profile = (await approvalFirst.get("/api/me").expect(200)).body;
+    assert.equal(profile.first_review_approved, true);
+    assert.equal(profile.widget_live_at, null);
+    assert.equal(profile.activated_at, null);
+    await request(app).get(`/api/public/widget/${secondId}?embedded=true`).expect(200);
+    profile = (await approvalFirst.get("/api/me").expect(200)).body;
+    assert.ok(profile.activated_at);
   });
 
   it("tracks labeled collection links and exports owner-scoped filtered CSV and Excel reports", async () => {

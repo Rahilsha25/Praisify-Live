@@ -3,14 +3,27 @@ import { Check, Copy, Link2, Code2, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { embedCode } from "@/lib/widgetRules";
+import { useAuthedApi } from "@/lib/api";
 
-export const CopyButton = ({ value, testId }) => {
+export const CopyButton = ({ value, testId, onCopied }) => {
   const [done, setDone] = useState(false);
   const copy = async () => {
-    await navigator.clipboard.writeText(value);
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      toast.error("Could not copy to clipboard");
+      return;
+    }
     setDone(true);
     toast.success("Copied to clipboard");
     setTimeout(() => setDone(false), 1500);
+    if (onCopied) {
+      try {
+        await onCopied();
+      } catch {
+        toast.error("Copied, but checklist progress could not be saved");
+      }
+    }
   };
   return (
     <Button size="sm" variant="outline" onClick={copy} className="shrink-0 rounded-lg" data-testid={testId}>
@@ -31,19 +44,24 @@ const ActionCard = ({ icon: Icon, title, hint, children }) => (
   </div>
 );
 
-export const QuickActions = ({ profile, sources = [] }) => {
+export const QuickActions = ({ profile, sources = [], onShareRecorded }) => {
+  const api = useAuthedApi();
   const origin = window.location.origin;
   const defaultSource = sources.find((source) => source.name === "General");
   const shareUrl = `${origin}/submit/${profile.id}${defaultSource ? `?source=${defaultSource.id}` : ""}`;
   const widgetUrl = `${origin}/widget/${profile.id}`;
   const embed = embedCode(widgetUrl, profile.widget_settings.layout);
+  const recordShare = async () => {
+    const progress = await api("post", "/onboarding/share-link");
+    onShareRecorded?.(progress);
+  };
 
   return (
-    <section className="grid gap-4 rise md:grid-cols-2 sm:gap-5" aria-label="Quick actions">
+    <section id="quick-actions" className="grid gap-4 rise md:grid-cols-2 sm:gap-5" aria-label="Quick actions">
       <ActionCard icon={Link2} title="Share Link" hint="Send this to clients to collect a review.">
         <div className="flex items-center gap-2">
           <code className="min-w-0 flex-1 truncate rounded-xl border border-slate-200 bg-[#fbfaf7] px-3 py-2.5 text-xs text-slate-700 sm:text-sm font-mono-code" data-testid="share-link-url">{shareUrl}</code>
-          <CopyButton value={shareUrl} testId="copy-share-link-btn" />
+          <CopyButton value={shareUrl} testId="copy-share-link-btn" onCopied={recordShare} />
         </div>
         <a href={shareUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800" data-testid="open-share-link">
           Open form <ExternalLink className="h-3 w-3" />

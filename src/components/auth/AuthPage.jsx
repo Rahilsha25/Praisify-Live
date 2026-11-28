@@ -237,6 +237,15 @@ export default function AuthPage({ mode }) {
             </Button>
           </form>
 
+          {isSignUp && (
+            <p className="mt-4 text-center text-xs leading-5 text-slate-500">
+              By creating an account, you agree to our{" "}
+              <Link to="/terms" className="font-semibold text-indigo-700 underline underline-offset-2">Terms</Link>
+              {" "}and acknowledge our{" "}
+              <Link to="/privacy" className="font-semibold text-indigo-700 underline underline-offset-2">Privacy Notice</Link>.
+            </p>
+          )}
+
           {!isSignUp && (
             <Link to="/forgot-password" className="mt-4 block text-center text-sm font-semibold text-indigo-700 hover:text-indigo-900">
               Forgot password?

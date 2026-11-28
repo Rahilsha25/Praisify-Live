@@ -7,6 +7,7 @@ import { TestimonialsTable } from "@/components/dashboard/TestimonialsTable";
 import { Insights } from "@/components/dashboard/Insights";
 import { FormBuilder } from "@/components/dashboard/FormBuilder";
 import { WidgetStudio } from "@/components/dashboard/WidgetStudio";
+import { OnboardingChecklist } from "@/components/dashboard/OnboardingChecklist";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BarChart3, Check, MessageSquareQuote, PenLine, LayoutTemplate, Sparkles } from "lucide-react";
 import { UpgradeDialog } from "@/components/billing/UpgradeDialog";
@@ -25,6 +26,7 @@ export default function Dashboard() {
   const [items, setItems] = useState([]);
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState("insights");
   const [filters, setFilters] = useState({
     from: "",
     to: "",
@@ -62,7 +64,11 @@ export default function Dashboard() {
   const toggleApproval = async (t) => {
     const updated = await api("patch", `/testimonials/${t.id}`, { is_approved: !t.is_approved });
     setItems((prev) => prev.map((x) => (x.id === t.id ? updated : x)));
-    toast.success(updated.is_approved ? "Approved, now visible in widget" : "Hidden from widget");
+    toast.success(updated.is_approved
+      ? updated.public_display_consent
+        ? "Approved and eligible for public display"
+        : "Approved, but stays private without reviewer consent"
+      : "Hidden from widget");
   };
 
   const remove = async (t) => {
@@ -130,8 +136,23 @@ export default function Dashboard() {
             )}
           </div>
         </section>
-        {profile && <QuickActions profile={profile} sources={sources} />}
-        <Tabs defaultValue="insights" className="space-y-6">
+        {profile && (
+          <OnboardingChecklist
+            profile={profile}
+            items={items}
+            onOpenTab={setActiveTab}
+            onShare={() => document.getElementById("quick-actions")?.scrollIntoView({ behavior: "smooth", block: "center" })}
+            onRefresh={load}
+          />
+        )}
+        {profile && (
+          <QuickActions
+            profile={profile}
+            sources={sources}
+            onShareRecorded={(progress) => setProfile((current) => ({ ...current, ...progress }))}
+          />
+        )}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-2xl border border-slate-200/80 bg-white/80 p-1.5 shadow-sm sm:w-auto" data-testid="dashboard-tabs">
             {TABS.map(({ value, label, icon: Icon }) => (
               <TabsTrigger key={value} value={value} data-testid={`tab-${value}`}
@@ -148,6 +169,7 @@ export default function Dashboard() {
               filters={filters}
               setFilters={setFilters}
               onSourceCreated={(source) => setSources((prev) => [...prev, source])}
+              onShareRecorded={(progress) => setProfile((current) => ({ ...current, ...progress }))}
             />
           </TabsContent>
           <TabsContent value="testimonials">

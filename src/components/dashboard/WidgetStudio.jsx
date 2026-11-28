@@ -89,8 +89,8 @@ export const WidgetStudio = ({ profile, items, onSaved, onUpgrade }) => {
   const set = (k) => (v) => setD((x) => ({ ...x, [k]: v }));
   const dirty = JSON.stringify(d) !== JSON.stringify(saved);
 
-  // Preview uses real approved reviews; falls back to sample ones until something is approved.
-  const approved = useMemo(() => items.filter((t) => t.is_approved), [items]);
+  // Preview only includes approved reviews with explicit public-display consent.
+  const approved = useMemo(() => items.filter((t) => t.is_approved && t.public_display_consent), [items]);
   const usingSample = approved.length === 0;
   const source = usingSample ? SAMPLE_TESTIMONIALS : approved;
   const shown = applyWidgetRules(source, d);

@@ -143,7 +143,9 @@ function publicUser(user) {
 
 async function getProfile(db, userId) {
   const row = await db.get(`
-    SELECT id, email, tier, accepting, form_settings, widget_settings
+    SELECT id, email, tier, accepting, form_settings, widget_settings,
+      onboarding_form_completed_at, onboarding_link_shared_at, first_review_approved,
+      widget_live_at, activated_at
     FROM users WHERE id = ?
   `, [userId]);
   if (!row) throw httpError(404, "Account not found.");
@@ -159,6 +161,11 @@ async function getProfile(db, userId) {
     accepting: Boolean(row.accepting),
     form_settings: JSON.parse(row.form_settings),
     widget_settings: JSON.parse(row.widget_settings),
+    onboarding_form_completed_at: row.onboarding_form_completed_at,
+    onboarding_link_shared_at: row.onboarding_link_shared_at,
+    first_review_approved: Boolean(row.first_review_approved),
+    widget_live_at: row.widget_live_at,
+    activated_at: row.activated_at,
     billing: billing ? { ...billing, cancel_at_period_end: Boolean(billing.cancel_at_period_end) } : null,
   };
 }
@@ -172,6 +179,7 @@ function testimonialFromRow(row) {
     rating: row.rating,
     answers: JSON.parse(row.answers),
     is_approved: Boolean(row.is_approved),
+    public_display_consent: Boolean(row.public_display_consent),
     created_at: row.created_at,
     ...(Object.hasOwn(row, "source_id") ? { source_id: row.source_id, source_name: row.source_name || "Legacy / untagged" } : {}),
   };
@@ -757,8 +765,23 @@ export function createApp({
     if (profile.tier === "free" && questionUsesProFeatures(settings)) {
       throw httpError(403, "Custom questions and styling are available on the Pro plan.");
     }
-    await db.run("UPDATE users SET form_settings = ? WHERE id = ?", [JSON.stringify(settings), req.userId]);
+    await db.run(`
+      UPDATE users SET form_settings = ?,
+        onboarding_form_completed_at = COALESCE(onboarding_form_completed_at, ?)
+      WHERE id = ?
+    `, [JSON.stringify(settings), new Date().toISOString(), req.userId]);
     res.json(await getProfile(db, req.userId));
+  });
+
+  app.post("/api/onboarding/share-link", auth, async (req, res) => {
+    const sharedAt = new Date().toISOString();
+    await db.run(`
+      UPDATE users SET onboarding_link_shared_at = COALESCE(onboarding_link_shared_at, ?)
+      WHERE id = ?
+    `, [sharedAt, req.userId]);
+    res.json({
+      onboarding_link_shared_at: (await getProfile(db, req.userId)).onboarding_link_shared_at,
+    });
   });
 
   app.put("/api/me/widget", auth, async (req, res) => {
@@ -774,7 +797,7 @@ export function createApp({
   app.get("/api/testimonials", auth, async (req, res) => {
     const rows = await db.all(`
       SELECT t.id, t.client_name, t.client_role, t.content, t.rating, t.answers,
-        t.is_approved, t.created_at, t.source_id, s.name AS source_name
+        t.is_approved, t.public_display_consent, t.created_at, t.source_id, s.name AS source_name
       FROM testimonials t
       LEFT JOIN testimonial_sources s ON s.id = t.source_id AND s.profile_id = t.profile_id
       WHERE t.profile_id = ? ORDER BY t.created_at DESC
@@ -841,9 +864,20 @@ export function createApp({
       WHERE id = ? AND profile_id = ?
     `, [Number(data.is_approved), req.params.testimonialId, req.userId]);
     if (!result.changes) throw httpError(404, "Testimonial not found.");
+    if (data.is_approved) {
+      const approvedAt = new Date().toISOString();
+      await db.run(`
+        UPDATE users SET first_review_approved = 1,
+          activated_at = CASE
+            WHEN widget_live_at IS NOT NULL THEN COALESCE(activated_at, ?)
+            ELSE activated_at
+          END
+        WHERE id = ?
+      `, [approvedAt, req.userId]);
+    }
     const row = await db.get(`
       SELECT t.id, t.client_name, t.client_role, t.content, t.rating, t.answers,
-        t.is_approved, t.created_at, t.source_id, s.name AS source_name
+        t.is_approved, t.public_display_consent, t.created_at, t.source_id, s.name AS source_name
       FROM testimonials t
       LEFT JOIN testimonial_sources s ON s.id = t.source_id AND s.profile_id = t.profile_id
       WHERE t.id = ? AND t.profile_id = ?
@@ -908,13 +942,15 @@ export function createApp({
       rating: payload.rating,
       answers: JSON.stringify(answers),
       is_approved: 0,
+      public_display_consent: Number(payload.public_display_consent),
       created_at: new Date().toISOString(),
       source_id: sourceId,
     };
     await db.run(`
       INSERT INTO testimonials (
-        id, profile_id, client_name, client_role, content, rating, answers, is_approved, created_at, source_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, profile_id, client_name, client_role, content, rating, answers, is_approved,
+        public_display_consent, created_at, source_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       testimonial.id,
       testimonial.profile_id,
@@ -924,6 +960,7 @@ export function createApp({
       testimonial.rating,
       testimonial.answers,
       testimonial.is_approved,
+      testimonial.public_display_consent,
       testimonial.created_at,
       testimonial.source_id,
     ]);
@@ -935,15 +972,27 @@ export function createApp({
     if (!profile) throw httpError(404, "Widget not found.");
     const settings = JSON.parse(profile.widget_settings);
     const approved = (await db.all(`
-      SELECT id, client_name, client_role, content, rating, answers, is_approved, created_at
-      FROM testimonials WHERE profile_id = ? AND is_approved = 1
-    `, [profile.id])).map(testimonialFromRow);
+      SELECT id, client_name, client_role, content, rating, created_at
+      FROM testimonials
+      WHERE profile_id = ? AND is_approved = 1 AND public_display_consent = 1
+    `, [profile.id]));
     const visible = approved
       .filter((testimonial) => testimonial.rating >= settings.min_rating)
       .sort((a, b) => settings.sort === "highest"
         ? b.rating - a.rating || b.created_at.localeCompare(a.created_at)
         : b.created_at.localeCompare(a.created_at))
       .slice(0, settings.max_items);
+    if (req.query.embedded === "true") {
+      const embeddedAt = new Date().toISOString();
+      await db.run(`
+        UPDATE users SET widget_live_at = COALESCE(widget_live_at, ?),
+          activated_at = CASE
+            WHEN first_review_approved = 1 THEN COALESCE(activated_at, ?)
+            ELSE activated_at
+          END
+        WHERE id = ?
+      `, [embeddedAt, embeddedAt, profile.id]);
+    }
     const average = approved.length
       ? Math.round((approved.reduce((sum, testimonial) => sum + testimonial.rating, 0) / approved.length) * 10) / 10
       : 0;

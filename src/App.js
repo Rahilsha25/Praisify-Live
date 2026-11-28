@@ -8,6 +8,7 @@ import Landing from "@/pages/Landing";
 import Dashboard from "@/pages/Dashboard";
 import PublicForm from "@/pages/PublicForm";
 import PublicWidget from "@/pages/PublicWidget";
+import LegalPage from "@/pages/LegalPages";
 
 const AuthStatus = ({ message, onRetry }) => (
   <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-10">
@@ -62,6 +63,10 @@ function App() {
         <Route path="/verify-email" element={<AccountActionPage mode="verify-email" />} />
         <Route path="/forgot-password" element={<AccountActionPage mode="forgot-password" />} />
         <Route path="/reset-password" element={<AccountActionPage mode="reset-password" />} />
+        <Route path="/privacy" element={<LegalPage page="privacy" />} />
+        <Route path="/terms" element={<LegalPage page="terms" />} />
+        <Route path="/refunds" element={<LegalPage page="refunds" />} />
+        <Route path="/contact" element={<LegalPage page="contact" />} />
         <Route path="/*" element={<AppRoutes />} />
       </Routes>
       <Toaster position="top-center" richColors />
