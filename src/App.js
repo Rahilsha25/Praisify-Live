@@ -2,6 +2,7 @@ import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/components/auth/AuthProvider";
 import AuthPage from "@/components/auth/AuthPage";
+import AccountActionPage from "@/components/auth/AccountActionPage";
 import { Toaster } from "@/components/ui/sonner";
 import Landing from "@/pages/Landing";
 import Dashboard from "@/pages/Dashboard";
@@ -58,6 +59,9 @@ function App() {
         {/* Public pages load without the auth provider so they stay light inside iframes */}
         <Route path="/submit/:profileId" element={<PublicForm />} />
         <Route path="/widget/:profileId" element={<PublicWidget />} />
+        <Route path="/verify-email" element={<AccountActionPage mode="verify-email" />} />
+        <Route path="/forgot-password" element={<AccountActionPage mode="forgot-password" />} />
+        <Route path="/reset-password" element={<AccountActionPage mode="reset-password" />} />
         <Route path="/*" element={<AppRoutes />} />
       </Routes>
       <Toaster position="top-center" richColors />

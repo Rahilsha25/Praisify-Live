@@ -11,6 +11,9 @@ const config = {
   jwtSecret: "test-secret-with-more-than-thirty-two-characters",
   secureCookies: false,
   cookieSameSite: "lax",
+  publicAppUrl: "http://localhost:3000",
+  postmarkServerToken: "test-postmark-token",
+  postmarkFromEmail: "Praisify <accounts@example.com>",
 };
 const razorpayConfig = {
   ...config,
@@ -22,32 +25,103 @@ const razorpayConfig = {
   razorpayWebhookSecret: "razorpay-webhook-secret",
 };
 
+function emailToken(message) {
+  const link = /https?:\/\/\S+/.exec(message.text)[0].replace(/[.,]$/, "");
+  return new URL(link).searchParams.get("token");
+}
+
 describe("Praisify API", () => {
   let db;
   let app;
   let client;
+  let sentEmails;
 
   beforeEach(async () => {
     db = await createDatabase(":memory:");
-    app = createApp({ db, config });
+    sentEmails = [];
+    app = createApp({ db, config, sendEmailImpl: async (message) => sentEmails.push(message) });
     client = request.agent(app);
   });
 
   afterEach(async () => db.close());
 
-  function signUp(agent = client, email = "owner@example.com") {
-    return agent.post("/api/auth/register").send({ email, password: "password-123" });
+  async function signUp(agent = client, email = "owner@example.com") {
+    const response = await agent.post("/api/auth/register")
+      .send({ email, password: "password-123" })
+    if (response.status === 201) {
+      const message = sentEmails.findLast((item) => item.to === email.toLowerCase());
+      await agent.post("/api/auth/verify-email").send({ token: emailToken(message) }).expect(200);
+      response.body.user = await db.get("SELECT id, email FROM users WHERE email = ?", [email.toLowerCase()]);
+      await agent.post("/api/auth/login")
+        .send({ email, password: "password-123" })
+        .expect(200);
+    }
+    return response;
   }
 
-  it("creates an email account and establishes an HttpOnly session", async () => {
-    const response = await signUp();
+  it("creates an unverified email account and requires verification before sign-in", async () => {
+    const response = await client.post("/api/auth/register")
+      .send({ email: "owner@example.com", password: "password-123" })
+      .expect(201);
     assert.equal(response.status, 201);
-    assert.equal(response.body.user.email, "owner@example.com");
-    assert.match(response.headers["set-cookie"][0], /HttpOnly/i);
+    assert.equal(response.body.message, "Check your email for a verification link.");
+    assert.equal(response.headers["set-cookie"], undefined);
+    assert.match(sentEmails[0].subject, /Verify your Praisify email/);
 
-    const session = await client.get("/api/auth/me").expect(200);
-    assert.equal(session.body.user.id, response.body.user.id);
+    await client.post("/api/auth/login")
+      .send({ email: "owner@example.com", password: "password-123" })
+      .expect(403);
+    const token = emailToken(sentEmails[0]);
+    await client.post("/api/auth/verify-email").send({ token }).expect(200);
+    await client.post("/api/auth/verify-email").send({ token }).expect(400);
+
+    const login = await client.post("/api/auth/login")
+      .send({ email: "owner@example.com", password: "password-123" })
+      .expect(200);
+    assert.match(login.headers["set-cookie"][0], /HttpOnly/i);
+    assert.equal((await client.get("/api/auth/me").expect(200)).body.user.id, (await db.get("SELECT id FROM users WHERE email = ?", ["owner@example.com"])).id);
     assert.equal((await client.get("/api/me").expect(200)).body.tier, "free");
+  });
+
+  it("sends account verification mail through the configured Postmark API", async () => {
+    let requestBody;
+    let requestHeaders;
+    app = createApp({
+      db,
+      config,
+      fetchImpl: async (url, options) => {
+        assert.equal(url, "https://api.postmarkapp.com/email");
+        requestBody = JSON.parse(options.body);
+        requestHeaders = options.headers;
+        return { ok: true, status: 200 };
+      },
+    });
+    client = request.agent(app);
+    await client.post("/api/auth/register")
+      .send({ email: "postmark@example.com", password: "password-123" })
+      .expect(201);
+    assert.equal(requestHeaders["X-Postmark-Server-Token"], config.postmarkServerToken);
+    assert.equal(requestBody.From, config.postmarkFromEmail);
+    assert.equal(requestBody.To, "postmark@example.com");
+    assert.equal(requestBody.MessageStream, "outbound");
+    assert.match(requestBody.TextBody, /verify-email\?token=/);
+  });
+
+  it("resends verification privately, resets passwords, and revokes existing sessions", async () => {
+    await client.post("/api/auth/register").send({ email: "owner@example.com", password: "password-123" }).expect(201);
+    await client.post("/api/auth/verification/resend").send({ email: "owner@example.com" }).expect(202);
+    const verifyToken = emailToken(sentEmails.at(-1));
+    await client.post("/api/auth/verify-email").send({ token: verifyToken }).expect(200);
+    const oldSession = request.agent(app);
+    await oldSession.post("/api/auth/login").send({ email: "owner@example.com", password: "password-123" }).expect(200);
+    await client.post("/api/auth/password/forgot").send({ email: "missing@example.com" }).expect(202);
+    await client.post("/api/auth/password/forgot").send({ email: "owner@example.com" }).expect(202);
+    const resetToken = emailToken(sentEmails.at(-1));
+    await client.post("/api/auth/password/reset").send({ token: resetToken, password: "new-password-123" }).expect(200);
+    await oldSession.get("/api/me").expect(401);
+    await client.post("/api/auth/login").send({ email: "owner@example.com", password: "password-123" }).expect(401);
+    await client.post("/api/auth/login").send({ email: "owner@example.com", password: "new-password-123" }).expect(200);
+    await client.post("/api/auth/password/reset").send({ token: resetToken, password: "another-password-123" }).expect(400);
   });
 
   it("validates credentials and prevents duplicate email accounts", async () => {
@@ -55,7 +129,7 @@ describe("Praisify API", () => {
       .send({ email: "not-an-email", password: "short" })
       .expect(400);
 
-    await signUp().expect(201);
+    assert.equal((await signUp()).status, 201);
     await client.post("/api/auth/register")
       .send({ email: "OWNER@example.com", password: "password-123" })
       .expect(409);
@@ -66,7 +140,7 @@ describe("Praisify API", () => {
   });
 
   it("allows email/password login and clears the session on logout", async () => {
-    await signUp().expect(201);
+    assert.equal((await signUp()).status, 201);
     const loginClient = request.agent(app);
     const login = await loginClient.post("/api/auth/login")
       .send({ email: "OWNER@example.com", password: "password-123" })
@@ -94,6 +168,7 @@ describe("Praisify API", () => {
     app = createApp({
       db,
       config: googleConfig,
+      sendEmailImpl: async (message) => sentEmails.push(message),
       fetchImpl: async (url, options) => {
         appCalls += 1;
         if (url === "https://oauth2.googleapis.com/token") {
@@ -141,6 +216,7 @@ describe("Praisify API", () => {
     app = createApp({
       db,
       config: razorpayConfig,
+      sendEmailImpl: async (message) => sentEmails.push(message),
       fetchImpl: async (url, options) => {
         if (url.endsWith("/subscriptions") && options.method === "POST") {
           createdSubscription = JSON.parse(options.body);
@@ -164,7 +240,7 @@ describe("Praisify API", () => {
       },
     });
     client = request.agent(app);
-    await signUp().expect(201);
+    assert.equal((await signUp()).status, 201);
     await client.get("/api/billing/config").expect(200).expect(({ body }) => assert.equal(body.enabled, true));
 
     const checkout = await client.post("/api/billing/subscribe").send({ plan: "monthly" }).expect(201);
@@ -200,10 +276,12 @@ describe("Praisify API", () => {
     app = createApp({
       db,
       config: razorpayConfig,
+      sendEmailImpl: async (message) => sentEmails.push(message),
       fetchImpl: async () => { throw new Error("Unexpected provider call"); },
     });
     client = request.agent(app);
-    const account = await signUp().expect(201);
+    const account = await signUp();
+    assert.equal(account.status, 201);
     await db.run("UPDATE users SET tier = 'pro' WHERE id = ?", [account.body.user.id]);
     await db.run(`
       INSERT INTO billing_subscriptions (
@@ -258,7 +336,7 @@ describe("Praisify API", () => {
     assert.deepEqual(widget.body.summary, { count: 1, average: 5 });
 
     const otherOwner = request.agent(app);
-    await signUp(otherOwner, "other@example.com").expect(201);
+    assert.equal((await signUp(otherOwner, "other@example.com")).status, 201);
     await otherOwner.patch(`/api/testimonials/${testimonialId}`)
       .send({ is_approved: false })
       .expect(404);
@@ -335,7 +413,7 @@ describe("Praisify API", () => {
     await client.get(`/api/testimonials/export?format=csv&source_id=${source.body.id}`)
       .expect(200);
     const otherOwner = request.agent(app);
-    await signUp(otherOwner, "other@example.com").expect(201);
+    assert.equal((await signUp(otherOwner, "other@example.com")).status, 201);
     const otherCsv = await otherOwner.get("/api/testimonials/export?format=csv").expect(200);
     assert.doesNotMatch(otherCsv.text, /Maya Chen|Sam Lee/);
     await otherOwner.get(`/api/testimonials/export?format=csv&source_id=${source.body.id}`).expect(400);

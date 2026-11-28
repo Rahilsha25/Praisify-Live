@@ -15,8 +15,20 @@ const SCHEMA = [
     widget_settings TEXT NOT NULL,
     tier TEXT NOT NULL DEFAULT 'free',
     accepting INTEGER NOT NULL DEFAULT 1,
+    email_verified INTEGER NOT NULL DEFAULT 1,
+    session_version INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS auth_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS auth_tokens_user_purpose
+    ON auth_tokens(user_id, purpose, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS testimonials (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -65,6 +77,13 @@ function sqliteDatabase(databasePath) {
   connection.pragma("foreign_keys = ON");
   connection.pragma("journal_mode = WAL");
   connection.exec(SCHEMA.join(";"));
+  const userColumns = connection.prepare("PRAGMA table_info(users)").all();
+  if (!userColumns.some((column) => column.name === "email_verified")) {
+    connection.exec("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1");
+  }
+  if (!userColumns.some((column) => column.name === "session_version")) {
+    connection.exec("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0");
+  }
   const columns = connection.prepare("PRAGMA table_info(testimonials)").all();
   if (!columns.some((column) => column.name === "source_id")) {
     connection.exec("ALTER TABLE testimonials ADD COLUMN source_id TEXT");
@@ -97,6 +116,8 @@ function postgresDatabase(databaseUrl) {
   return {
     async initialize() {
       for (const statement of SCHEMA) await pool.query(statement);
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 1");
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0");
       await pool.query("ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS source_id TEXT");
       await pool.query("CREATE INDEX IF NOT EXISTS testimonials_profile_source ON testimonials(profile_id, source_id)");
     },
@@ -138,16 +159,17 @@ export function isUniqueConstraintError(error) {
   return error.code === "SQLITE_CONSTRAINT_UNIQUE" || error.code === "23505";
 }
 
-export async function createUser(db, { id, email, passwordHash, createdAt }) {
+export async function createUser(db, { id, email, passwordHash, createdAt, emailVerified = false }) {
   await db.run(`
-    INSERT INTO users (id, email, password_hash, form_settings, widget_settings, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO users (id, email, password_hash, form_settings, widget_settings, email_verified, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `, [
     id,
     email,
     passwordHash,
     JSON.stringify(DEFAULT_FORM_SETTINGS),
     JSON.stringify(DEFAULT_WIDGET_SETTINGS),
+    emailVerified ? 1 : 0,
     createdAt,
   ]);
 }

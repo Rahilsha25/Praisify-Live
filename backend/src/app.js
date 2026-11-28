@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import cookieParser from "cookie-parser";
 import cors from "cors";
@@ -42,6 +42,91 @@ function httpError(status, detail) {
   const error = new Error(detail);
   error.status = status;
   return error;
+}
+
+function emailConfigError() {
+  return httpError(503, "Account email is not configured. Please contact support.");
+}
+
+function hashAuthToken(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+async function createAuthToken(db, userId, purpose, lifetimeMs) {
+  const token = randomBytes(32).toString("base64url");
+  const createdAt = new Date();
+  const expiresAt = new Date(createdAt.getTime() + lifetimeMs);
+  await db.run("DELETE FROM auth_tokens WHERE user_id = ? AND purpose = ? AND used_at IS NULL", [userId, purpose]);
+  await db.run(`
+    INSERT INTO auth_tokens (token_hash, user_id, purpose, expires_at, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `, [hashAuthToken(token), userId, purpose, expiresAt.toISOString(), createdAt.toISOString()]);
+  return token;
+}
+
+async function consumeAuthToken(db, token, purpose) {
+  const tokenHash = hashAuthToken(token);
+  const now = new Date().toISOString();
+  const result = await db.run(`
+    UPDATE auth_tokens SET used_at = ?
+    WHERE token_hash = ? AND purpose = ? AND used_at IS NULL AND expires_at > ?
+  `, [now, tokenHash, purpose, now]);
+  if (!result.changes) throw httpError(400, "This link is invalid or has expired. Request a new one.");
+  return db.get("SELECT user_id FROM auth_tokens WHERE token_hash = ?", [tokenHash]);
+}
+
+async function sendAccountEmail(config, fetchImpl, { to, subject, text, html }) {
+  if (!config.postmarkServerToken || !config.postmarkFromEmail) throw emailConfigError();
+  let response;
+  try {
+    response = await fetchImpl("https://api.postmarkapp.com/email", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Postmark-Server-Token": config.postmarkServerToken,
+      },
+      body: JSON.stringify({
+        From: config.postmarkFromEmail,
+        To: to,
+        Subject: subject,
+        TextBody: text,
+        HtmlBody: html,
+        MessageStream: "outbound",
+      }),
+    });
+  } catch {
+    throw httpError(502, "We couldn't send the account email. Please try again.");
+  }
+  if (!response.ok) {
+    throw httpError(502, "We couldn't send the account email. Please try again.");
+  }
+}
+
+function accountEmailLink(config, path, token) {
+  const url = new URL(path, `${config.publicAppUrl}/`);
+  url.searchParams.set("token", token);
+  return url.toString();
+}
+
+function verificationEmail(config, email, token) {
+  const link = accountEmailLink(config, "verify-email", token);
+  return {
+    to: email,
+    subject: "Verify your Praisify email",
+    text: `Verify your email address for Praisify by visiting ${link}. This link expires in 24 hours.`,
+    html: `<p>Verify your email address to finish setting up your Praisify account.</p><p><a href="${link}">Verify email address</a></p><p>This link expires in 24 hours. If you did not create an account, you can ignore this email.</p>`,
+  };
+}
+
+function passwordResetEmail(config, email, token) {
+  const link = accountEmailLink(config, "reset-password", token);
+  return {
+    to: email,
+    subject: "Reset your Praisify password",
+    text: `Reset your Praisify password by visiting ${link}. This link expires in 1 hour.`,
+    html: `<p>We received a request to reset your Praisify password.</p><p><a href="${link}">Reset password</a></p><p>This link expires in 1 hour. If you did not request a reset, you can ignore this email.</p>`,
+  };
 }
 
 function parsedBody(schema, body) {
@@ -219,8 +304,8 @@ function cookieOptions(config) {
   };
 }
 
-function setSessionCookie(res, userId, config) {
-  const token = jwt.sign({ sub: userId }, config.jwtSecret, {
+function setSessionCookie(res, userId, config, sessionVersion = 0) {
+  const token = jwt.sign({ sub: userId, session_version: sessionVersion }, config.jwtSecret, {
     expiresIn: "7d",
     issuer: "praisify",
     audience: "praisify-web",
@@ -375,8 +460,8 @@ async function fetchGoogleUser(code, config, fetchImpl) {
   return profile.email.trim().toLowerCase();
 }
 
-function requireAuth(config) {
-  return (req, res, next) => {
+function requireAuth(config, db) {
+  return async (req, res, next) => {
     const token = req.cookies[SESSION_COOKIE];
     if (!token) return res.status(401).json({ detail: "Please sign in to continue." });
     try {
@@ -386,6 +471,10 @@ function requireAuth(config) {
       });
       if (typeof payload === "string" || typeof payload.sub !== "string") {
         return res.status(401).json({ detail: "Your session is invalid. Please sign in again." });
+      }
+      const user = await db.get("SELECT session_version FROM users WHERE id = ?", [payload.sub]);
+      if (!user || payload.session_version !== user.session_version) {
+        return res.status(401).json({ detail: "Your session has expired. Please sign in again." });
       }
       req.userId = payload.sub;
       return next();
@@ -412,7 +501,12 @@ function validateQuestionSet(settings) {
   }
 }
 
-export function createApp({ db, config, fetchImpl = globalThis.fetch }) {
+export function createApp({
+  db,
+  config,
+  fetchImpl = globalThis.fetch,
+  sendEmailImpl = (message) => sendAccountEmail(config, fetchImpl, message),
+}) {
   const app = express();
   const allowedOrigins = new Set(config.frontendOrigins);
   const authLimiter = rateLimit({
@@ -464,7 +558,7 @@ export function createApp({ db, config, fetchImpl = globalThis.fetch }) {
     return next();
   });
 
-  const auth = requireAuth(config);
+  const auth = requireAuth(config, db);
 
   app.get("/api/health", async (_req, res) => {
     await db.get("SELECT 1 AS ok");
@@ -507,7 +601,7 @@ export function createApp({ db, config, fetchImpl = globalThis.fetch }) {
 
     try {
       const email = await fetchGoogleUser(req.query.code, config, fetchImpl);
-      let row = await db.get("SELECT id, email FROM users WHERE email = ?", [email]);
+      let row = await db.get("SELECT id, email, session_version FROM users WHERE email = ?", [email]);
       if (!row) {
         const user = { id: randomUUID(), email };
         const passwordHash = await bcrypt.hash(randomBytes(48).toString("base64url"), 12);
@@ -516,15 +610,17 @@ export function createApp({ db, config, fetchImpl = globalThis.fetch }) {
             ...user,
             passwordHash,
             createdAt: new Date().toISOString(),
+            emailVerified: true,
           });
-          row = user;
+          row = { ...user, session_version: 0 };
         } catch (error) {
           if (!isUniqueConstraintError(error)) throw error;
-          row = await db.get("SELECT id, email FROM users WHERE email = ?", [email]);
+          row = await db.get("SELECT id, email, session_version FROM users WHERE email = ?", [email]);
           if (!row) throw error;
         }
       }
-      setSessionCookie(res, row.id, config);
+      await db.run("UPDATE users SET email_verified = 1 WHERE id = ?", [row.id]);
+      setSessionCookie(res, row.id, config, row.session_version);
       return res.redirect(302, `${config.frontendOrigins[0]}/dashboard`);
     } catch (error) {
       console.error("Google sign-in failed:", error);
@@ -533,6 +629,7 @@ export function createApp({ db, config, fetchImpl = globalThis.fetch }) {
   });
 
   app.post("/api/auth/register", authLimiter, async (req, res) => {
+    if (!config.postmarkServerToken || !config.postmarkFromEmail) throw emailConfigError();
     const credentials = parsedBody(credentialsSchema, req.body);
     if (Buffer.byteLength(credentials.password, "utf8") > 72) {
       throw httpError(400, "Password must be 72 bytes or fewer.");
@@ -545,6 +642,7 @@ export function createApp({ db, config, fetchImpl = globalThis.fetch }) {
         email: user.email,
         passwordHash,
         createdAt: new Date().toISOString(),
+        emailVerified: false,
       });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
@@ -552,8 +650,74 @@ export function createApp({ db, config, fetchImpl = globalThis.fetch }) {
       }
       throw error;
     }
-    setSessionCookie(res, user.id, config);
-    res.status(201).json({ user });
+    const token = await createAuthToken(db, user.id, "verify_email", 24 * 60 * 60 * 1000);
+    try {
+      await sendEmailImpl(verificationEmail(config, user.email, token));
+    } catch (error) {
+      await db.run("DELETE FROM auth_tokens WHERE token_hash = ?", [hashAuthToken(token)]);
+      throw error;
+    }
+    res.status(201).json({ message: "Check your email for a verification link." });
+  });
+
+  app.post("/api/auth/verify-email", authLimiter, async (req, res) => {
+    const { token } = parsedBody(z.object({ token: z.string().min(32).max(128) }), req.body);
+    const authToken = await consumeAuthToken(db, token, "verify_email");
+    await db.run("UPDATE users SET email_verified = 1 WHERE id = ?", [authToken.user_id]);
+    await db.run("DELETE FROM auth_tokens WHERE user_id = ? AND purpose = 'verify_email'", [authToken.user_id]);
+    res.json({ verified: true });
+  });
+
+  app.post("/api/auth/verification/resend", authLimiter, async (req, res) => {
+    const { email } = parsedBody(z.object({
+      email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+    }), req.body);
+    const user = await db.get("SELECT id FROM users WHERE email = ? AND email_verified = 0", [email]);
+    if (user) {
+      const token = await createAuthToken(db, user.id, "verify_email", 24 * 60 * 60 * 1000);
+      try {
+        await sendEmailImpl(verificationEmail(config, email, token));
+      } catch (error) {
+        await db.run("DELETE FROM auth_tokens WHERE token_hash = ?", [hashAuthToken(token)]);
+        console.error("Could not send account verification email.", error.message);
+      }
+    }
+    res.status(202).json({ message: "If the account needs verification, a link will be sent shortly." });
+  });
+
+  app.post("/api/auth/password/forgot", authLimiter, async (req, res) => {
+    const { email } = parsedBody(z.object({
+      email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+    }), req.body);
+    const user = await db.get("SELECT id FROM users WHERE email = ?", [email]);
+    if (user) {
+      const token = await createAuthToken(db, user.id, "reset_password", 60 * 60 * 1000);
+      try {
+        await sendEmailImpl(passwordResetEmail(config, email, token));
+      } catch (error) {
+        await db.run("DELETE FROM auth_tokens WHERE token_hash = ?", [hashAuthToken(token)]);
+        console.error("Could not send password reset email.", error.message);
+      }
+    }
+    res.status(202).json({ message: "If an account exists for that email, a reset link will be sent shortly." });
+  });
+
+  app.post("/api/auth/password/reset", authLimiter, async (req, res) => {
+    const { token, password } = parsedBody(z.object({
+      token: z.string().min(32).max(128),
+      password: z.string().min(8).max(72),
+    }), req.body);
+    if (Buffer.byteLength(password, "utf8") > 72) {
+      throw httpError(400, "Password must be 72 bytes or fewer.");
+    }
+    const authToken = await consumeAuthToken(db, token, "reset_password");
+    const passwordHash = await bcrypt.hash(password, 12);
+    await db.run("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?", [
+      passwordHash,
+      authToken.user_id,
+    ]);
+    await db.run("DELETE FROM auth_tokens WHERE user_id = ?", [authToken.user_id]);
+    res.json({ reset: true });
   });
 
   app.post("/api/auth/login", authLimiter, async (req, res) => {
@@ -561,12 +725,15 @@ export function createApp({ db, config, fetchImpl = globalThis.fetch }) {
     if (Buffer.byteLength(credentials.password, "utf8") > 72) {
       throw httpError(400, "Password must be 72 bytes or fewer.");
     }
-    const row = await db.get("SELECT id, email, password_hash FROM users WHERE email = ?", [credentials.email]);
+    const row = await db.get("SELECT id, email, password_hash, email_verified, session_version FROM users WHERE email = ?", [credentials.email]);
     if (!row || !await bcrypt.compare(credentials.password, row.password_hash)) {
       throw httpError(401, "Email or password is incorrect.");
     }
+    if (!row.email_verified) {
+      throw httpError(403, "Please verify your email before signing in.");
+    }
     const user = publicUser(row);
-    setSessionCookie(res, user.id, config);
+    setSessionCookie(res, user.id, config, row.session_version);
     res.json({ user });
   });
 

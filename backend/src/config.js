@@ -76,6 +76,22 @@ export function loadConfig(env = process.env) {
     }
   }
 
+  const postmarkServerToken = env.POSTMARK_SERVER_TOKEN || "";
+  const postmarkFromEmail = env.POSTMARK_FROM_EMAIL || "";
+  if (Boolean(postmarkServerToken) !== Boolean(postmarkFromEmail)) {
+    throw new Error("POSTMARK_SERVER_TOKEN and POSTMARK_FROM_EMAIL must both be set to enable account emails.");
+  }
+  const publicAppUrl = env.PUBLIC_APP_URL || frontendOrigins[0];
+  let parsedAppUrl;
+  try {
+    parsedAppUrl = new URL(publicAppUrl);
+  } catch {
+    throw new Error("PUBLIC_APP_URL must be a valid HTTP or HTTPS URL.");
+  }
+  if (!["http:", "https:"].includes(parsedAppUrl.protocol) || parsedAppUrl.origin !== publicAppUrl.replace(/\/$/, "")) {
+    throw new Error("PUBLIC_APP_URL must be an origin without a path.");
+  }
+
   const razorpayKeyId = env.RAZORPAY_KEY_ID || "";
   const razorpayKeySecret = env.RAZORPAY_KEY_SECRET || "";
   const razorpayMonthlyPlanId = env.RAZORPAY_PLAN_MONTHLY_ID || "";
@@ -107,6 +123,9 @@ export function loadConfig(env = process.env) {
     googleClientId,
     googleClientSecret,
     googleRedirectUri,
+    postmarkServerToken,
+    postmarkFromEmail,
+    publicAppUrl: parsedAppUrl.origin,
     razorpayKeyId,
     razorpayKeySecret,
     razorpayMonthlyPlanId,

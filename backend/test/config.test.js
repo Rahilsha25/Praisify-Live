@@ -47,4 +47,24 @@ describe("backend configuration", () => {
     assert.equal(config.razorpayKeyId, "rzp_test_id");
     assert.equal(config.razorpayWebhookSecret, "webhook-secret");
   });
+
+  it("validates optional Postmark account email settings", () => {
+    assert.throws(
+      () => loadConfig({ ...baseEnv, POSTMARK_SERVER_TOKEN: "server-token" }),
+      /POSTMARK_SERVER_TOKEN and POSTMARK_FROM_EMAIL must both be set/,
+    );
+    const config = loadConfig({
+      ...baseEnv,
+      POSTMARK_SERVER_TOKEN: "server-token",
+      POSTMARK_FROM_EMAIL: "accounts@example.com",
+      PUBLIC_APP_URL: "https://app.example.com",
+    });
+    assert.equal(config.postmarkServerToken, "server-token");
+    assert.equal(config.postmarkFromEmail, "accounts@example.com");
+    assert.equal(config.publicAppUrl, "https://app.example.com");
+    assert.throws(
+      () => loadConfig({ ...baseEnv, PUBLIC_APP_URL: "https://app.example.com/path" }),
+      /PUBLIC_APP_URL must be an origin without a path/,
+    );
+  });
 });

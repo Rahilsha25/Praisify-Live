@@ -2,6 +2,19 @@
 <html lang="en">
     <head>
         <meta charset="utf-8" />
+        <script>
+            (function () {
+                var routes = { "/verify-email": "praisify_verify_token", "/reset-password": "praisify_reset_token" };
+                var key = routes[window.location.pathname];
+                if (!key) return;
+                var url = new URL(window.location.href);
+                var token = url.searchParams.get("token");
+                if (!token) return;
+                window.sessionStorage.setItem(key, token);
+                url.searchParams.delete("token");
+                window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+            })();
+        </script>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#4f46e5" />
         <meta

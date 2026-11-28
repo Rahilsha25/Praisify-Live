@@ -87,10 +87,13 @@ export default function AuthPage({ mode }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [verificationRequired, setVerificationRequired] = useState(false);
   const authError = GOOGLE_ERRORS[searchParams.get("auth_error")];
 
   const submit = async (event) => {
     event.preventDefault();
+    setVerificationRequired(false);
+    setError("");
     if (isSignUp && password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
@@ -99,10 +102,19 @@ export default function AuthPage({ mode }) {
     setError("");
     try {
       const credentials = { email, password };
-      if (isSignUp) await register(credentials);
-      else await login(credentials);
+      if (isSignUp) {
+        await register(credentials);
+        navigate(`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`, { replace: true });
+        return;
+      }
+      await login(credentials);
       navigate("/dashboard", { replace: true });
     } catch (requestError) {
+      if (isSignUp && requestError.response?.status === 502) {
+        navigate(`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}&delivery=failed`, { replace: true });
+        return;
+      }
+      setVerificationRequired(requestError.response?.status === 403);
       setError(errMsg(requestError, isSignUp ? "Could not create your account." : "Could not sign in."));
     } finally {
       setSubmitting(false);
@@ -209,6 +221,11 @@ export default function AuthPage({ mode }) {
               </div>
             )}
             {(error || authError) && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700" data-testid="auth-error">{error || authError}</p>}
+            {verificationRequired && (
+              <Link to={`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`} className="block text-sm font-semibold text-indigo-700 hover:text-indigo-900">
+                Resend verification email
+              </Link>
+            )}
             <Button
               type="submit"
               disabled={submitting}
@@ -220,6 +237,11 @@ export default function AuthPage({ mode }) {
             </Button>
           </form>
 
+          {!isSignUp && (
+            <Link to="/forgot-password" className="mt-4 block text-center text-sm font-semibold text-indigo-700 hover:text-indigo-900">
+              Forgot password?
+            </Link>
+          )}
           <p className="mt-6 flex items-center justify-center gap-2 text-[10px] font-medium uppercase tracking-widest text-slate-400"><ShieldCheck className="h-3.5 w-3.5" /> Secure account access</p>
           <p className="text-center text-sm text-slate-600">
             {isSignUp ? "Already have an account? " : "New to Praisify? "}

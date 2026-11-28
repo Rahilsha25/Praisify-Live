@@ -41,7 +41,9 @@ The frontend development server proxies `/api` requests to `http://localhost:400
 
 ## Authentication and deployment
 
-Authentication supports email/password and optional Google sign-in. Email verification and password reset are not configured. Razorpay subscription checkout is implemented but remains disabled until its credentials, plans, introductory offer, and webhook are configured.
+Authentication supports email/password with Postmark email verification and password reset, plus optional Google sign-in. New email/password accounts must verify their address before signing in. Verification links expire after 24 hours; password reset links expire after one hour and can only be used once. Password resets revoke existing Praisify sessions. Existing accounts are kept verified during the database migration; Google accounts are verified using Google's verified-email response. Razorpay subscription checkout is implemented but remains disabled until its credentials, plans, introductory offer, and webhook are configured.
+
+To enable account emails, verify a sender address in Postmark and set `POSTMARK_SERVER_TOKEN`, `POSTMARK_FROM_EMAIL`, and `PUBLIC_APP_URL` in the backend environment. `PUBLIC_APP_URL` must be the frontend origin (for example `https://praisify-live.vercel.app`, without a path). In Render, add the Postmark token and sender as secrets and set the public app URL. Without Postmark settings, email/password registration returns a clear configuration error; Google sign-in remains available.
 
 To enable Google sign-in locally, create an OAuth 2.0 Client ID of type **Web application** in Google Cloud Console. Add `http://localhost:4000/api/auth/google/callback` as an authorized redirect URI, then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` in `backend/.env`. The redirect URI must exactly match the URI registered with Google. The Google option appears on both sign-in and sign-up pages; without these settings, using it returns a clear configuration message and email/password remains available.
 

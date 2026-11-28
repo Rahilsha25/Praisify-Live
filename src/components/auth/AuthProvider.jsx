@@ -45,7 +45,10 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = useCallback((credentials) => authenticate("login", credentials), [authenticate]);
-  const register = useCallback((credentials) => authenticate("register", credentials), [authenticate]);
+  const register = useCallback(async (credentials) => {
+    const response = await axios.post(`${API}/auth/register`, credentials, { withCredentials: true });
+    return response.data;
+  }, []);
 
   const logout = useCallback(async () => {
     await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
