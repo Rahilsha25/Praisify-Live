@@ -178,19 +178,28 @@ export const TestimonialImageCard = ({ testimonial, settings, mode }) => {
   const [open, setOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [rendered, setRendered] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const canvasRef = useRef(null);
 
   useEffect(() => {
     if (!open || !canvasRef.current) return undefined;
     let active = true;
     setRendered(false);
+    setPreviewError("");
     const render = () => {
       if (active && canvasRef.current) {
-        setRendered(drawCard(canvasRef.current, testimonial, settings, mode));
+        try {
+          const didRender = drawCard(canvasRef.current, testimonial, settings, mode);
+          setRendered(didRender);
+          setPreviewError(didRender ? "" : "Image preview is unavailable in this browser.");
+        } catch {
+          setRendered(false);
+          setPreviewError("Could not render the image preview. Please try again.");
+        }
       }
     };
+    render();
     if (document.fonts?.ready) document.fonts.ready.then(render);
-    else render();
     return () => { active = false; };
   }, [mode, open, settings, testimonial]);
 
@@ -244,9 +253,10 @@ export const TestimonialImageCard = ({ testimonial, settings, mode }) => {
           height={CARD_SIZE}
           className="mx-auto block w-full max-w-[420px] rounded-xl shadow-sm"
           role="img"
-          aria-label={`Image card featuring ${testimonial.client_name}'s approved review`}
+          aria-label={`Image card for ${testimonial.client_name}, rated ${testimonial.rating} out of 5 stars: ${testimonial.content}`}
           data-testid="testimonial-image-preview"
         />
+        {previewError && <p role="status" className="text-center text-sm text-red-600">{previewError}</p>}
         <p className="text-center text-xs text-slate-500">Long reviews are shortened to fit. The card includes only the review, rating, name, and optional role—not extra-question answers.</p>
         <Button type="button" onClick={download} disabled={downloading || !rendered} className="w-full rounded-xl" data-testid="download-testimonial-image">
           <Download className="h-4 w-4" /> {downloading ? "Preparing PNG..." : rendered ? "Download PNG" : "Preparing preview..."}
