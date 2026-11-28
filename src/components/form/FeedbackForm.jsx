@@ -45,6 +45,7 @@ export const FeedbackForm = ({ settings: f, onSubmit, fullScreen = false, showTh
     content: "",
     rating: 0,
     public_display_consent: false,
+    social_media_consent: false,
   });
   const [answers, setAnswers] = useState({});
   const [state, setState] = useState("idle");
@@ -93,6 +94,8 @@ export const FeedbackForm = ({ settings: f, onSubmit, fullScreen = false, showTh
                   <Link to="/privacy" className="font-semibold underline underline-offset-2">Privacy Notice</Link>.
                   If you opt in and the owner approves your testimonial, your name, role (if provided), rating, review,
                   and submission date may appear in a public Praisify widget. Extra-question answers are not shown in the widget.
+                  Social-media image sharing is a separate, optional permission; if you grant it, the business may share a branded image
+                  with your review on its own social channels. Praisify does not post it for the business.
                 </p>
                 <div className="flex items-start gap-3">
                   <Checkbox
@@ -108,6 +111,20 @@ export const FeedbackForm = ({ settings: f, onSubmit, fullScreen = false, showTh
                 {!form.public_display_consent && (
                   <p className="pl-7 text-xs text-[var(--pf-muted)]">If you leave this unchecked, your testimonial will not appear in Praisify public widgets.</p>
                 )}
+                <div className="flex items-start gap-3 border-t border-[var(--pf-border)] pt-3">
+                  <Checkbox
+                    id="social-media-consent"
+                    checked={form.social_media_consent}
+                    onCheckedChange={(checked) => setForm((current) => ({ ...current, social_media_consent: checked === true }))}
+                    data-testid="social-media-consent"
+                  />
+                  <label htmlFor="social-media-consent" className="cursor-pointer leading-5">
+                    I separately allow the business to create and share a branded image with my testimonial, name, optional role, and rating on its social-media channels if it approves my review. This is optional.
+                  </label>
+                </div>
+                <p className="pl-7 text-xs text-[var(--pf-muted)]">
+                  This permission is separate from Praisify widget display. The business chooses whether and where to post; social platforms may process content it shares.
+                </p>
               </div>
               {error && <p className="text-sm text-red-500" data-testid="submit-error">{error}</p>}
               <button type="submit" disabled={state !== "idle"} data-testid="submit-testimonial-btn"

@@ -180,6 +180,7 @@ function testimonialFromRow(row) {
     answers: JSON.parse(row.answers),
     is_approved: Boolean(row.is_approved),
     public_display_consent: Boolean(row.public_display_consent),
+    social_media_consent: Boolean(row.social_media_consent),
     created_at: row.created_at,
     ...(Object.hasOwn(row, "source_id") ? { source_id: row.source_id, source_name: row.source_name || "Legacy / untagged" } : {}),
   };
@@ -797,7 +798,8 @@ export function createApp({
   app.get("/api/testimonials", auth, async (req, res) => {
     const rows = await db.all(`
       SELECT t.id, t.client_name, t.client_role, t.content, t.rating, t.answers,
-        t.is_approved, t.public_display_consent, t.created_at, t.source_id, s.name AS source_name
+        t.is_approved, t.public_display_consent, t.social_media_consent,
+        t.created_at, t.source_id, s.name AS source_name
       FROM testimonials t
       LEFT JOIN testimonial_sources s ON s.id = t.source_id AND s.profile_id = t.profile_id
       WHERE t.profile_id = ? ORDER BY t.created_at DESC
@@ -877,7 +879,8 @@ export function createApp({
     }
     const row = await db.get(`
       SELECT t.id, t.client_name, t.client_role, t.content, t.rating, t.answers,
-        t.is_approved, t.public_display_consent, t.created_at, t.source_id, s.name AS source_name
+        t.is_approved, t.public_display_consent, t.social_media_consent,
+        t.created_at, t.source_id, s.name AS source_name
       FROM testimonials t
       LEFT JOIN testimonial_sources s ON s.id = t.source_id AND s.profile_id = t.profile_id
       WHERE t.id = ? AND t.profile_id = ?
@@ -943,14 +946,15 @@ export function createApp({
       answers: JSON.stringify(answers),
       is_approved: 0,
       public_display_consent: Number(payload.public_display_consent),
+      social_media_consent: Number(payload.social_media_consent),
       created_at: new Date().toISOString(),
       source_id: sourceId,
     };
     await db.run(`
       INSERT INTO testimonials (
         id, profile_id, client_name, client_role, content, rating, answers, is_approved,
-        public_display_consent, created_at, source_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        public_display_consent, social_media_consent, created_at, source_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       testimonial.id,
       testimonial.profile_id,
@@ -961,6 +965,7 @@ export function createApp({
       testimonial.answers,
       testimonial.is_approved,
       testimonial.public_display_consent,
+      testimonial.social_media_consent,
       testimonial.created_at,
       testimonial.source_id,
     ]);

@@ -44,6 +44,7 @@ const SCHEMA = [
     answers TEXT NOT NULL DEFAULT '[]',
     is_approved INTEGER NOT NULL DEFAULT 0,
     public_display_consent INTEGER NOT NULL DEFAULT 0,
+    social_media_consent INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS testimonials_profile_created
@@ -116,6 +117,9 @@ function sqliteDatabase(databasePath) {
   if (!columns.some((column) => column.name === "public_display_consent")) {
     connection.exec("ALTER TABLE testimonials ADD COLUMN public_display_consent INTEGER NOT NULL DEFAULT 0");
   }
+  if (!columns.some((column) => column.name === "social_media_consent")) {
+    connection.exec("ALTER TABLE testimonials ADD COLUMN social_media_consent INTEGER NOT NULL DEFAULT 0");
+  }
   connection.exec("CREATE INDEX IF NOT EXISTS testimonials_profile_source ON testimonials(profile_id, source_id)");
   return {
     async get(sql, params = []) {
@@ -153,6 +157,7 @@ function postgresDatabase(databaseUrl) {
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS activated_at TEXT");
       await pool.query("ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS source_id TEXT");
       await pool.query("ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS public_display_consent INTEGER NOT NULL DEFAULT 0");
+      await pool.query("ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS social_media_consent INTEGER NOT NULL DEFAULT 0");
       await pool.query(`
         UPDATE users SET first_review_approved = 1
         WHERE EXISTS (SELECT 1 FROM testimonials WHERE profile_id = users.id AND is_approved = 1)

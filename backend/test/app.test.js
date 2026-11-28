@@ -323,7 +323,21 @@ describe("Praisify API", () => {
       })
       .expect(201);
     assert.equal(privateSubmission.body.public_display_consent, false);
+    assert.equal(privateSubmission.body.social_media_consent, false);
     assert.equal(privateSubmission.body.is_approved, false);
+
+    const socialOnlySubmission = await request(app).post(`/api/public/testimonials/${profileId}`)
+      .send({
+        client_name: "Casey Quinn",
+        client_role: "Designer",
+        content: "I consent to social image sharing only.",
+        rating: 5,
+        answers: {},
+        social_media_consent: true,
+      })
+      .expect(201);
+    assert.equal(socialOnlySubmission.body.public_display_consent, false);
+    assert.equal(socialOnlySubmission.body.social_media_consent, true);
 
     const submission = await request(app).post(`/api/public/testimonials/${profileId}`)
       .send({
@@ -336,6 +350,7 @@ describe("Praisify API", () => {
       })
       .expect(201);
     assert.equal(submission.body.public_display_consent, true);
+    assert.equal(submission.body.social_media_consent, false);
     await db.run("UPDATE testimonials SET answers = ? WHERE id = ?", [
       JSON.stringify([{ question_id: "private", label: "Private answer", value: "Only for the business" }]),
       submission.body.id,
@@ -348,11 +363,17 @@ describe("Praisify API", () => {
     `, ["legacy-approved", profileId, "Legacy Reviewer", "", "Previously approved without consent.", 5, "[]", 1, new Date().toISOString()]);
 
     const list = await client.get("/api/testimonials").expect(200);
-    assert.equal(list.body.length, 3);
+    assert.equal(list.body.length, 4);
     assert.equal(list.body.find((item) => item.id === privateSubmission.body.id).public_display_consent, false);
+    assert.equal(list.body.find((item) => item.id === socialOnlySubmission.body.id).social_media_consent, true);
+    assert.equal(list.body.find((item) => item.id === socialOnlySubmission.body.id).public_display_consent, false);
     assert.equal(list.body.find((item) => item.id === submission.body.id).public_display_consent, true);
+    assert.equal(list.body.find((item) => item.id === submission.body.id).social_media_consent, false);
 
     await client.patch(`/api/testimonials/${privateSubmission.body.id}`)
+      .send({ is_approved: true })
+      .expect(200);
+    await client.patch(`/api/testimonials/${socialOnlySubmission.body.id}`)
       .send({ is_approved: true })
       .expect(200);
     await client.patch(`/api/testimonials/${submission.body.id}`)

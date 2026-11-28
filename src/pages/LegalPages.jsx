@@ -20,7 +20,7 @@ const PAGES = {
         title: "Information we handle",
         paragraphs: [
           "Account information includes your email address, a password hash (not your plain-text password), email-verification and password-reset records, and session information. If you sign in with Google, we receive the email address returned for that sign-in.",
-          "Feedback submissions can include a reviewer's name, optional role, rating, written testimonial, answers to extra questions, the collection link used, and submission time. Account owners can view and export submissions.",
+          "Feedback submissions can include a reviewer's name, optional role, rating, written testimonial, answers to extra questions, the collection link used, submission time, and separate optional permissions for widget display and social-media image sharing. Account owners can view and export submissions.",
           "If you subscribe to Pro, Praisify stores subscription identifiers, plan, status, and billing-period dates. Razorpay processes checkout and payment details; Praisify does not store full card or bank credentials.",
           "The site uses an essential session cookie for sign-in and local browser storage to remember that a feedback form was submitted. PostHog analytics and session-recording code are loaded, with data sent to ap.emergent.sh; session recordings may capture page content and interactions. The current app does not provide an analytics opt-out control.",
         ],
@@ -30,6 +30,7 @@ const PAGES = {
         paragraphs: [
           "We use information to provide account access, send verification and password-reset messages when email delivery is configured, collect and manage feedback, generate owner-requested reports, administer subscriptions, protect the service, and understand product usage.",
           "A feedback submission is shared with the business owner who created the collection form. A testimonial appears in a public Praisify widget only when its reviewer has opted in to public display and the business owner has approved it. Extra-question answers are not included in public widgets.",
+          "Social-media image sharing requires a separate optional reviewer permission and owner approval. If the owner chooses to share a downloaded image, the social platform may receive and process the testimonial, name, optional role, and rating under its own terms. Praisify does not post images for business owners.",
         ],
       },
       {
@@ -44,6 +45,7 @@ const PAGES = {
         paragraphs: [
           "Account information is kept while the account is in use. Business owners can delete individual testimonials from their dashboard. Praisify does not currently offer a self-service account-deletion control; contact us to request account closure, correction, or removal of information. Some records may need to be retained for security, payment, or other applicable requirements.",
           "Public-display permission is optional. If you do not opt in, your testimonial will not appear in a Praisify public widget. To ask us to review or remove a submission, contact us using the details below.",
+          "Permission for a business to share a testimonial image on its social channels is separate and optional. For a post already shared by a business, contact that business and the relevant platform about removal.",
         ],
       },
       {
@@ -69,7 +71,7 @@ const PAGES = {
         title: "Feedback and public display",
         paragraphs: [
           "Reviewers keep ownership of the material they submit. Submissions are shared with the business owner for review. A reviewer can optionally permit public display; a business owner must also approve the testimonial before it appears in a Praisify widget. Extra-question answers are not displayed in public widgets.",
-          "Business owners are responsible for using feedback appropriately, respecting reviewer choices, and checking that any content they approve is suitable to display.",
+          "Creating a social-media image requires separate reviewer permission and owner approval. Business owners are responsible for using feedback appropriately, respecting reviewer choices, and checking that content is suitable for the channel where they choose to share it.",
         ],
       },
       {
