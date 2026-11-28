@@ -8,9 +8,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Stars } from "@/components/Stars";
 import { TestimonialDetail } from "./TestimonialDetail";
-import { TestimonialImageCard } from "./TestimonialImageCard";
 import { FREE_REVIEW_LIMIT } from "@/lib/plans";
-import { useResolvedMode } from "@/lib/themes";
 
 const StatusBadge = ({ approved, id }) => (
   <span
@@ -41,7 +39,7 @@ const DeleteButton = ({ t, onDelete }) => (
   </AlertDialog>
 );
 
-const Row = ({ t, onToggle, onDelete, widgetSettings, mode }) => (
+const Row = ({ t, onToggle, onDelete }) => (
   <TableRow data-testid={`testimonial-row-${t.id}`} className="transition-colors hover:bg-indigo-50/30">
     <TableCell>
       <p className="font-medium text-slate-900">{t.client_name}</p>
@@ -56,10 +54,7 @@ const Row = ({ t, onToggle, onDelete, widgetSettings, mode }) => (
       <div className="space-y-1">
         <StatusBadge approved={t.is_approved} id={t.id} />
         <p className={`text-[10px] ${t.public_display_consent ? "text-emerald-700" : "text-slate-500"}`}>
-          {t.public_display_consent ? "Widget display allowed" : "No widget consent"}
-        </p>
-        <p className={`text-[10px] ${t.social_media_consent ? "text-emerald-700" : "text-slate-500"}`}>
-          {t.social_media_consent ? "Social image consent" : "No social image consent"}
+          {t.public_display_consent ? "Public sharing allowed" : "Private — no consent"}
         </p>
       </div>
     </TableCell>
@@ -67,25 +62,20 @@ const Row = ({ t, onToggle, onDelete, widgetSettings, mode }) => (
       <div className="flex items-center justify-end gap-3">
         <Switch checked={t.is_approved} onCheckedChange={() => onToggle(t)} data-testid={`approve-toggle-${t.id}`} aria-label="Approve or hide" />
         <TestimonialDetail t={t} />
-        {t.is_approved && t.social_media_consent && widgetSettings && (
-          <TestimonialImageCard testimonial={t} settings={widgetSettings} mode={mode} />
-        )}
         <DeleteButton t={t} onDelete={onDelete} />
       </div>
     </TableCell>
   </TableRow>
 );
 
-export const TestimonialsTable = ({ items, totalCount = items.length, loading, onToggle, onDelete, tier, onUpgrade, hasFilters = false, widgetSettings }) => {
-  const mode = useResolvedMode(widgetSettings?.appearance || "light");
-  return (
+export const TestimonialsTable = ({ items, totalCount = items.length, loading, onToggle, onDelete, tier, onUpgrade, hasFilters = false }) => (
   <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_20px_60px_-45px_rgba(15,23,42,0.28)]" data-testid="testimonials-table">
     <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
       <div className="flex items-center gap-3">
         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700"><MessageSquareQuote className="h-4 w-4" /></span>
         <div>
           <h2 className="font-display text-base font-bold text-slate-950 md:text-lg">Testimonials</h2>
-          <p className="mt-0.5 text-xs text-slate-500">Review and manage testimonials. Social image cards require approval and the reviewer’s separate permission.</p>
+          <p className="mt-0.5 text-xs text-slate-500">Review, approve, and manage your customer stories. Public display also needs reviewer permission.</p>
         </div>
       </div>
       {tier === "free" ? (
@@ -111,15 +101,14 @@ export const TestimonialsTable = ({ items, totalCount = items.length, loading, o
           <TableHeader>
             <TableRow className="bg-[#fbfaf7]/80 hover:bg-[#fbfaf7]/80">
               <TableHead>Name</TableHead><TableHead>Rating</TableHead><TableHead>Review</TableHead>
-              <TableHead>Date</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
+              <TableHead>Date</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Approve / View / Delete</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.map((t) => <Row key={t.id} t={t} onToggle={onToggle} onDelete={onDelete} widgetSettings={widgetSettings} mode={mode} />)}
+            {items.map((t) => <Row key={t.id} t={t} onToggle={onToggle} onDelete={onDelete} />)}
           </TableBody>
         </Table>
       </div>
     )}
   </section>
-  );
-};
+);

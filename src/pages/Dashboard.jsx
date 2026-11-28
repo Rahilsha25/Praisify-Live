@@ -173,7 +173,7 @@ export default function Dashboard() {
             />
           </TabsContent>
           <TabsContent value="testimonials">
-            <TestimonialsTable items={filteredItems} totalCount={items.length} loading={loading} onToggle={toggleApproval} onDelete={remove} tier={profile?.tier} onUpgrade={openUpgrade} hasFilters={hasFilters} widgetSettings={profile?.widget_settings} />
+            <TestimonialsTable items={filteredItems} totalCount={items.length} loading={loading} onToggle={toggleApproval} onDelete={remove} tier={profile?.tier} onUpgrade={openUpgrade} hasFilters={hasFilters} />
           </TabsContent>
           <TabsContent value="form">{profile && <FormBuilder profile={profile} onSaved={setProfile} onUpgrade={openUpgrade} />}</TabsContent>
           <TabsContent value="widget">{profile && <WidgetStudio profile={profile} items={items} onSaved={setProfile} onUpgrade={openUpgrade} />}</TabsContent>

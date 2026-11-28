@@ -66,7 +66,6 @@ export const testimonialSchema = z.object({
   content: z.string().trim().min(1).max(2000),
   rating: z.number().int().min(1).max(5),
   public_display_consent: z.boolean().default(false),
-  social_media_consent: z.boolean().default(false),
   source_id: z.string().uuid().optional(),
   answers: z.record(z.string(), z.unknown()).optional().default({}),
 });
