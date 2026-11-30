@@ -106,7 +106,12 @@ export default function Dashboard() {
     <div className="relative min-h-screen overflow-x-clip bg-[#fbfaf7]" data-testid="dashboard-page">
       <div className="pointer-events-none absolute -left-40 top-48 h-80 w-80 rounded-full bg-violet-100/60 blur-3xl" />
       <div className="pointer-events-none absolute -right-36 top-[30rem] h-96 w-96 rounded-full bg-amber-100/40 blur-3xl" />
-      <DashboardHeader profile={profile} onUpgrade={openUpgrade} onManage={() => setManageOpen(true)} />
+      <DashboardHeader
+        profile={profile}
+        onUpgrade={openUpgrade}
+        onManage={() => setManageOpen(true)}
+        onProfile={() => setActiveTab("profile")}
+      />
       <UpgradeDialog open={upgradeOpen} onOpenChange={setUpgradeOpen} email={profile?.email} onUpgraded={load} />
       <ManagePlanDialog open={manageOpen} onOpenChange={setManageOpen} profile={profile} onChanged={load} />
       <main className="relative mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 sm:py-10 lg:space-y-10">

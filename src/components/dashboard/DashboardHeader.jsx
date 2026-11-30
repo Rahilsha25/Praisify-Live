@@ -1,9 +1,17 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Crown, LogOut, Sparkles } from "lucide-react";
+import { Crown, LogOut, Sparkles, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const TierBadge = ({ tier }) => (
   <span
@@ -14,7 +22,7 @@ const TierBadge = ({ tier }) => (
   </span>
 );
 
-export const DashboardHeader = ({ profile, onUpgrade, onManage }) => {
+export const DashboardHeader = ({ profile, onUpgrade, onManage, onProfile }) => {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
@@ -41,29 +49,46 @@ export const DashboardHeader = ({ profile, onUpgrade, onManage }) => {
               Praisify<span className="text-amber-500">.</span>
             </h1>
             <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Your studio</p>
-            {profile && (
-              <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 sm:ml-4 sm:mt-0 sm:border-l sm:border-slate-200 sm:pl-4 sm:text-sm">
-                <span className="max-w-[150px] truncate sm:max-w-[200px]" data-testid="user-email">{profile.email}</span>
-                <TierBadge tier={profile.tier} />
-              </div>
-            )}
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          {profile?.tier === "free" && (
-            <Button onClick={onUpgrade} className="h-10 rounded-full bg-indigo-600 px-4 shadow-md shadow-indigo-600/15 hover:bg-indigo-700" data-testid="upgrade-btn">
-              <Sparkles className="mr-2 h-4 w-4" /> Upgrade to Pro
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-10 w-10 rounded-full border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+              aria-label="Open account menu"
+              data-testid="account-menu-trigger"
+            >
+              <UserRound className="h-5 w-5" />
             </Button>
-          )}
-          {profile?.tier === "pro" && (
-            <Button variant="outline" onClick={onManage} className="h-10 rounded-full border-slate-200 bg-white hover:border-indigo-200 hover:bg-indigo-50" data-testid="manage-plan-btn">
-              <Crown className="mr-2 h-4 w-4 text-amber-500" /> Manage plan
-            </Button>
-          )}
-          <Button variant="outline" onClick={signOut} disabled={signingOut} className="h-10 rounded-full border-slate-200 bg-white px-3 text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700 sm:px-4" data-testid="sign-out-btn">
-            <LogOut className="mr-2 h-4 w-4" /> Sign out
-          </Button>
-        </div>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64" data-testid="account-menu">
+            <DropdownMenuLabel className="font-normal">
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <span className="truncate text-sm font-medium text-slate-700" data-testid="user-email">{profile?.email || "Your account"}</span>
+                {profile && <TierBadge tier={profile.tier} />}
+              </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onProfile} disabled={!profile} data-testid="profile-menu-item">
+              <UserRound /> Profile
+            </DropdownMenuItem>
+            {profile?.billing ? (
+              <DropdownMenuItem onSelect={onManage} data-testid="manage-plan-menu-item">
+                <Crown className="text-amber-500" /> Manage subscription
+              </DropdownMenuItem>
+            ) : profile?.tier === "free" && (
+              <DropdownMenuItem onSelect={onUpgrade} data-testid="upgrade-menu-item">
+                <Sparkles className="text-indigo-600" /> Upgrade to Pro
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={signOut} disabled={signingOut} className="text-red-700 focus:text-red-700" data-testid="sign-out-btn">
+              <LogOut /> {signingOut ? "Signing out…" : "Sign out"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   );
