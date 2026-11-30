@@ -6,6 +6,7 @@ import AccountActionPage from "@/components/auth/AccountActionPage";
 import { Toaster } from "@/components/ui/sonner";
 import Landing from "@/pages/Landing";
 import Dashboard from "@/pages/Dashboard";
+import Profile from "@/pages/Profile";
 import PublicForm from "@/pages/PublicForm";
 import PublicWidget from "@/pages/PublicWidget";
 import LegalPage from "@/pages/LegalPages";
@@ -27,6 +28,7 @@ const AppRoutes = () => {
         <Route path="/sign-in/*" element={<AuthRoute mode="sign-in" />} />
         <Route path="/sign-up/*" element={<AuthRoute mode="sign-up" />} />
         <Route path="/dashboard" element={<DashboardRoute />} />
+        <Route path="/profile" element={<ProfileRoute />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AuthProvider>
@@ -51,6 +53,13 @@ function DashboardRoute() {
   if (status === "loading") return <AuthStatus message="Checking your session…" />;
   if (status === "error") return <AuthStatus message={error} onRetry={refresh} />;
   return user ? <Dashboard /> : <Navigate to="/sign-in" replace />;
+}
+
+function ProfileRoute() {
+  const { user, status, error, refresh } = useAuth();
+  if (status === "loading") return <AuthStatus message="Checking your session…" />;
+  if (status === "error") return <AuthStatus message={error} onRetry={refresh} />;
+  return user ? <Profile /> : <Navigate to="/sign-in" replace />;
 }
 
 function App() {
