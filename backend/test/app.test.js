@@ -537,4 +537,93 @@ describe("Praisify API", () => {
     assert.equal(publicProfile.body.accepting, true);
     assert.deepEqual(publicProfile.body.form.questions, []);
   });
+
+  it("deactivates an account without removing data and blocks sign-in and public collection", async () => {
+    const account = await signUp();
+    const profileId = account.body.user.id;
+    const testimonial = await request(app).post(`/api/public/testimonials/${profileId}`)
+      .send({ client_name: "Maya", content: "Great service.", rating: 5 })
+      .expect(201);
+    const staleSession = request.agent(app);
+    await staleSession.post("/api/auth/login")
+      .send({ email: "owner@example.com", password: "password-123" })
+      .expect(200);
+
+    await client.post("/api/me/deactivate").expect(200);
+    await staleSession.get("/api/me").expect(423);
+    await staleSession.get("/api/auth/me").expect(423);
+    const loginClient = request.agent(app);
+    await loginClient.post("/api/auth/login")
+      .send({ email: "owner@example.com", password: "password-123" })
+      .expect(423);
+
+    const retainedAccount = await db.get("SELECT deactivated_at, accepting FROM users WHERE id = ?", [profileId]);
+    assert.ok(retainedAccount.deactivated_at);
+    assert.equal(retainedAccount.accepting, 0);
+    assert.ok(await db.get("SELECT id FROM testimonials WHERE id = ?", [testimonial.body.id]));
+    await request(app).get(`/api/public/profiles/${profileId}`).expect(404);
+    await request(app).get(`/api/public/widget/${profileId}`).expect(404);
+  });
+
+  it("pauses and resumes a subscription through the payment provider", async () => {
+    const providerCalls = [];
+    app = createApp({
+      db,
+      config: razorpayConfig,
+      sendEmailImpl: async (message) => sentEmails.push(message),
+      fetchImpl: async (url, options) => {
+        providerCalls.push({ url, options });
+        return { ok: true, json: async () => ({ status: url.endsWith("/pause") ? "paused" : "active" }) };
+      },
+    });
+    client = request.agent(app);
+    const account = await signUp();
+    const now = new Date().toISOString();
+    await db.run(`
+      INSERT INTO billing_subscriptions (
+        razorpay_subscription_id, user_id, plan, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)
+    `, ["sub_pause_1", account.body.user.id, "monthly", "active", now, now]);
+
+    await client.post("/api/billing/pause").expect(200);
+    assert.equal((await db.get("SELECT status FROM billing_subscriptions WHERE razorpay_subscription_id = ?", ["sub_pause_1"])).status, "paused");
+    await client.post("/api/billing/resume").expect(200);
+    assert.equal((await db.get("SELECT status FROM billing_subscriptions WHERE razorpay_subscription_id = ?", ["sub_pause_1"])).status, "active");
+    assert.deepEqual(providerCalls.map(({ url, options }) => [url, JSON.parse(options.body)]), [
+      ["https://api.razorpay.com/v1/subscriptions/sub_pause_1/pause", { pause_at: "now" }],
+      ["https://api.razorpay.com/v1/subscriptions/sub_pause_1/resume", { resume_at: "now" }],
+    ]);
+  });
+
+  it("cancels the payment subscription and cascades account deletion", async () => {
+    let cancellationBody;
+    app = createApp({
+      db,
+      config: razorpayConfig,
+      sendEmailImpl: async (message) => sentEmails.push(message),
+      fetchImpl: async (url, options) => {
+        assert.equal(url, "https://api.razorpay.com/v1/subscriptions/sub_delete_1/cancel");
+        cancellationBody = JSON.parse(options.body);
+        return { ok: true, json: async () => ({ status: "cancelled" }) };
+      },
+    });
+    client = request.agent(app);
+    const account = await signUp();
+    const profileId = account.body.user.id;
+    const testimonial = await request(app).post(`/api/public/testimonials/${profileId}`)
+      .send({ client_name: "Maya", content: "Great service.", rating: 5 })
+      .expect(201);
+    const now = new Date().toISOString();
+    await db.run(`
+      INSERT INTO billing_subscriptions (
+        razorpay_subscription_id, user_id, plan, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)
+    `, ["sub_delete_1", profileId, "monthly", "active", now, now]);
+
+    await client.delete("/api/me").expect(204);
+    assert.deepEqual(cancellationBody, { cancel_at_cycle_end: false });
+    assert.equal(await db.get("SELECT id FROM users WHERE id = ?", [profileId]), undefined);
+    assert.equal(await db.get("SELECT id FROM testimonials WHERE id = ?", [testimonial.body.id]), undefined);
+    assert.equal(await db.get("SELECT razorpay_subscription_id FROM billing_subscriptions WHERE user_id = ?", [profileId]), undefined);
+  });
 });

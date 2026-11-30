@@ -15,6 +15,7 @@ const SCHEMA = [
     widget_settings TEXT NOT NULL,
     tier TEXT NOT NULL DEFAULT 'free',
     accepting INTEGER NOT NULL DEFAULT 1,
+    deactivated_at TEXT,
     email_verified INTEGER NOT NULL DEFAULT 1,
     session_version INTEGER NOT NULL DEFAULT 0,
     onboarding_form_completed_at TEXT,
@@ -87,6 +88,9 @@ function sqliteDatabase(databasePath) {
   if (!userColumns.some((column) => column.name === "email_verified")) {
     connection.exec("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1");
   }
+  if (!userColumns.some((column) => column.name === "deactivated_at")) {
+    connection.exec("ALTER TABLE users ADD COLUMN deactivated_at TEXT");
+  }
   if (!userColumns.some((column) => column.name === "session_version")) {
     connection.exec("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0");
   }
@@ -145,6 +149,7 @@ function postgresDatabase(databaseUrl) {
     async initialize() {
       for (const statement of SCHEMA) await pool.query(statement);
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 1");
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS deactivated_at TEXT");
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0");
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_form_completed_at TEXT");
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_link_shared_at TEXT");

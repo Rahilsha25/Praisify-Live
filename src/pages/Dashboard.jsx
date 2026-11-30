@@ -9,15 +9,17 @@ import { FormBuilder } from "@/components/dashboard/FormBuilder";
 import { WidgetStudio } from "@/components/dashboard/WidgetStudio";
 import { OnboardingChecklist } from "@/components/dashboard/OnboardingChecklist";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BarChart3, Check, MessageSquareQuote, PenLine, LayoutTemplate, Sparkles } from "lucide-react";
+import { BarChart3, Check, MessageSquareQuote, PenLine, LayoutTemplate, Sparkles, UserRound } from "lucide-react";
 import { UpgradeDialog } from "@/components/billing/UpgradeDialog";
 import { ManagePlanDialog } from "@/components/billing/ManagePlanDialog";
+import { ProfileSection } from "@/components/dashboard/ProfileSection";
 
 const TABS = [
   { value: "insights", label: "Insights & Reports", icon: BarChart3 },
   { value: "testimonials", label: "Testimonials", icon: MessageSquareQuote },
   { value: "form", label: "Form Builder", icon: PenLine },
   { value: "widget", label: "Widget Studio", icon: LayoutTemplate },
+  { value: "profile", label: "Profile", icon: UserRound },
 ];
 
 export default function Dashboard() {
@@ -177,6 +179,7 @@ export default function Dashboard() {
           </TabsContent>
           <TabsContent value="form">{profile && <FormBuilder profile={profile} onSaved={setProfile} onUpgrade={openUpgrade} />}</TabsContent>
           <TabsContent value="widget">{profile && <WidgetStudio profile={profile} items={items} onSaved={setProfile} onUpgrade={openUpgrade} />}</TabsContent>
+          <TabsContent value="profile">{profile && <ProfileSection profile={profile} onManage={() => setManageOpen(true)} onUpgrade={openUpgrade} />}</TabsContent>
         </Tabs>
       </main>
     </div>

@@ -42,7 +42,7 @@ const PAGES = {
       {
         title: "Retention and your choices",
         paragraphs: [
-          "Account information is kept while the account is in use. Business owners can delete individual testimonials from their dashboard. Praisify does not currently offer a self-service account-deletion control; contact us to request account closure, correction, or removal of information. Some records may need to be retained for security, payment, or other applicable requirements.",
+          "Account information is kept while the account is in use. From the dashboard profile section, business owners can deactivate an account while retaining its data, or permanently delete the account and related Praisify data. Some records may need to be retained for security, payment, or other applicable requirements.",
           "Public-display permission is optional. If you do not opt in, your testimonial will not appear in a Praisify public widget. To ask us to review or remove a submission, contact us using the details below.",
         ],
       },

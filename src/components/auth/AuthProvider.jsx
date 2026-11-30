@@ -50,14 +50,19 @@ export function AuthProvider({ children }) {
     return response.data;
   }, []);
 
-  const logout = useCallback(async () => {
-    await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
+  const clearSession = useCallback(() => {
     setUser(null);
     setStatus("ready");
+    setError("");
   }, []);
 
+  const logout = useCallback(async () => {
+    await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
+    clearSession();
+  }, [clearSession]);
+
   return (
-    <AuthContext.Provider value={{ user, status, error, refresh, login, register, logout }}>
+    <AuthContext.Provider value={{ user, status, error, refresh, login, register, logout, clearSession }}>
       {children}
     </AuthContext.Provider>
   );

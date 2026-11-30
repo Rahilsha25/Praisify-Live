@@ -145,7 +145,7 @@ async function getProfile(db, userId) {
   const row = await db.get(`
     SELECT id, email, tier, accepting, form_settings, widget_settings,
       onboarding_form_completed_at, onboarding_link_shared_at, first_review_approved,
-      widget_live_at, activated_at
+      widget_live_at, activated_at, created_at
     FROM users WHERE id = ?
   `, [userId]);
   if (!row) throw httpError(404, "Account not found.");
@@ -166,6 +166,7 @@ async function getProfile(db, userId) {
     first_review_approved: Boolean(row.first_review_approved),
     widget_live_at: row.widget_live_at,
     activated_at: row.activated_at,
+    created_at: row.created_at,
     billing: billing ? { ...billing, cancel_at_period_end: Boolean(billing.cancel_at_period_end) } : null,
   };
 }
@@ -480,7 +481,10 @@ function requireAuth(config, db) {
       if (typeof payload === "string" || typeof payload.sub !== "string") {
         return res.status(401).json({ detail: "Your session is invalid. Please sign in again." });
       }
-      const user = await db.get("SELECT session_version FROM users WHERE id = ?", [payload.sub]);
+      const user = await db.get("SELECT session_version, deactivated_at FROM users WHERE id = ?", [payload.sub]);
+      if (user?.deactivated_at) {
+        return res.status(423).json({ detail: "This account is deactivated. Contact support to reactivate it." });
+      }
       if (!user || payload.session_version !== user.session_version) {
         return res.status(401).json({ detail: "Your session has expired. Please sign in again." });
       }
@@ -609,7 +613,8 @@ export function createApp({
 
     try {
       const email = await fetchGoogleUser(req.query.code, config, fetchImpl);
-      let row = await db.get("SELECT id, email, session_version FROM users WHERE email = ?", [email]);
+      let row = await db.get("SELECT id, email, session_version, deactivated_at FROM users WHERE email = ?", [email]);
+      if (row?.deactivated_at) return redirectToAuthError(res, config, "account_deactivated");
       if (!row) {
         const user = { id: randomUUID(), email };
         const passwordHash = await bcrypt.hash(randomBytes(48).toString("base64url"), 12);
@@ -620,11 +625,12 @@ export function createApp({
             createdAt: new Date().toISOString(),
             emailVerified: true,
           });
-          row = { ...user, session_version: 0 };
+          row = { ...user, session_version: 0, deactivated_at: null };
         } catch (error) {
           if (!isUniqueConstraintError(error)) throw error;
-          row = await db.get("SELECT id, email, session_version FROM users WHERE email = ?", [email]);
+          row = await db.get("SELECT id, email, session_version, deactivated_at FROM users WHERE email = ?", [email]);
           if (!row) throw error;
+          if (row.deactivated_at) return redirectToAuthError(res, config, "account_deactivated");
         }
       }
       await db.run("UPDATE users SET email_verified = 1 WHERE id = ?", [row.id]);
@@ -733,12 +739,15 @@ export function createApp({
     if (Buffer.byteLength(credentials.password, "utf8") > 72) {
       throw httpError(400, "Password must be 72 bytes or fewer.");
     }
-    const row = await db.get("SELECT id, email, password_hash, email_verified, session_version FROM users WHERE email = ?", [credentials.email]);
+    const row = await db.get("SELECT id, email, password_hash, email_verified, session_version, deactivated_at FROM users WHERE email = ?", [credentials.email]);
     if (!row || !await bcrypt.compare(credentials.password, row.password_hash)) {
       throw httpError(401, "Email or password is incorrect.");
     }
     if (!row.email_verified) {
       throw httpError(403, "Please verify your email before signing in.");
+    }
+    if (row.deactivated_at) {
+      throw httpError(423, "This account is deactivated. Contact support to reactivate it.");
     }
     const user = publicUser(row);
     setSessionCookie(res, user.id, config, row.session_version);
@@ -757,6 +766,39 @@ export function createApp({
   });
 
   app.get("/api/me", auth, async (req, res) => res.json(await getProfile(db, req.userId)));
+
+  app.post("/api/me/deactivate", auth, async (req, res) => {
+    const now = new Date().toISOString();
+    const result = await db.run(`
+      UPDATE users SET deactivated_at = ?, accepting = 0, session_version = session_version + 1
+      WHERE id = ? AND deactivated_at IS NULL
+    `, [now, req.userId]);
+    if (!result.changes) throw httpError(409, "This account is already deactivated.");
+    res.clearCookie(SESSION_COOKIE, cookieOptions(config));
+    res.json({ deactivated: true });
+  });
+
+  app.delete("/api/me", auth, async (req, res) => {
+    const subscription = await db.get(`
+      SELECT razorpay_subscription_id, status FROM billing_subscriptions
+      WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1
+    `, [req.userId]);
+    if (subscription && !["cancelled", "completed", "expired"].includes(subscription.status)) {
+      if (!billingEnabled(config)) {
+        throw httpError(503, "Billing is unavailable. Contact support to cancel your subscription before deleting your account.");
+      }
+      await razorpayRequest(
+        config,
+        fetchImpl,
+        `/subscriptions/${encodeURIComponent(subscription.razorpay_subscription_id)}/cancel`,
+        { method: "POST", body: { cancel_at_cycle_end: false } },
+      );
+    }
+    const result = await db.run("DELETE FROM users WHERE id = ?", [req.userId]);
+    if (!result.changes) throw httpError(404, "Account not found.");
+    res.clearCookie(SESSION_COOKIE, cookieOptions(config));
+    res.status(204).end();
+  });
 
   app.put("/api/me/form", auth, async (req, res) => {
     const settings = parsedBody(formSettingsSchema, req.body);
@@ -892,8 +934,8 @@ export function createApp({
   });
 
   app.get("/api/public/profiles/:profileId", async (req, res) => {
-    const row = await db.get("SELECT id, accepting, form_settings FROM users WHERE id = ?", [req.params.profileId]);
-    if (!row) throw httpError(404, "Feedback profile not found.");
+    const row = await db.get("SELECT id, accepting, form_settings, deactivated_at FROM users WHERE id = ?", [req.params.profileId]);
+    if (!row || row.deactivated_at) throw httpError(404, "Feedback profile not found.");
     if (req.query.source) {
       const source = await db.get(
         "SELECT id FROM testimonial_sources WHERE id = ? AND profile_id = ?",
@@ -906,8 +948,8 @@ export function createApp({
 
   app.post("/api/public/testimonials/:profileId", publicSubmitLimiter, async (req, res) => {
     const payload = parsedBody(testimonialSchema, req.body);
-    const profile = await db.get("SELECT id, accepting, tier, form_settings FROM users WHERE id = ?", [req.params.profileId]);
-    if (!profile) throw httpError(404, "Feedback profile not found.");
+    const profile = await db.get("SELECT id, accepting, tier, form_settings, deactivated_at FROM users WHERE id = ?", [req.params.profileId]);
+    if (!profile || profile.deactivated_at) throw httpError(404, "Feedback profile not found.");
     if (!profile.accepting) throw httpError(403, "This feedback form is not accepting responses.");
     const sourceId = payload.source_id
       ? (await db.get("SELECT id FROM testimonial_sources WHERE id = ? AND profile_id = ?", [payload.source_id, profile.id]))?.id
@@ -968,8 +1010,8 @@ export function createApp({
   });
 
   app.get("/api/public/widget/:profileId", async (req, res) => {
-    const profile = await db.get("SELECT id, tier, widget_settings FROM users WHERE id = ?", [req.params.profileId]);
-    if (!profile) throw httpError(404, "Widget not found.");
+    const profile = await db.get("SELECT id, tier, widget_settings, deactivated_at FROM users WHERE id = ?", [req.params.profileId]);
+    if (!profile || profile.deactivated_at) throw httpError(404, "Widget not found.");
     const settings = JSON.parse(profile.widget_settings);
     const approved = (await db.all(`
       SELECT id, client_name, client_role, content, rating, created_at
@@ -1014,7 +1056,8 @@ export function createApp({
     `, [req.userId]);
     if (existing && (
       ["authenticated", "active"].includes(existing.status)
-      || (existing.status === "pending" && existing.pro_until > Math.floor(Date.now() / 1000))
+      || ["pending", "paused"].includes(existing.status)
+        && (existing.status === "paused" || existing.pro_until > Math.floor(Date.now() / 1000))
     )) {
       throw httpError(409, "You already have an active or pending subscription.");
     }
@@ -1115,7 +1158,7 @@ export function createApp({
       SELECT razorpay_subscription_id, status FROM billing_subscriptions
       WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1
     `, [req.userId]);
-    if (!subscription || !["authenticated", "active", "pending"].includes(subscription.status)) {
+    if (!subscription || !["authenticated", "active", "pending", "paused"].includes(subscription.status)) {
       throw httpError(404, "No cancellable subscription was found.");
     }
     const result = await razorpayRequest(
@@ -1134,6 +1177,56 @@ export function createApp({
       subscription.razorpay_subscription_id,
     ]);
     res.json({ cancelled: true });
+  });
+  app.post("/api/billing/pause", auth, async (req, res) => {
+    if (!billingEnabled(config)) throw httpError(503, "Online payments are not configured yet.");
+    const subscription = await db.get(`
+      SELECT razorpay_subscription_id, status FROM billing_subscriptions
+      WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1
+    `, [req.userId]);
+    if (!subscription || !["authenticated", "active"].includes(subscription.status)) {
+      throw httpError(404, "No active subscription was found.");
+    }
+    const result = await razorpayRequest(
+      config,
+      fetchImpl,
+      `/subscriptions/${encodeURIComponent(subscription.razorpay_subscription_id)}/pause`,
+      { method: "POST", body: { pause_at: "now" } },
+    );
+    await db.run(`
+      UPDATE billing_subscriptions SET status = ?, updated_at = ?
+      WHERE razorpay_subscription_id = ?
+    `, [
+      typeof result.status === "string" ? result.status : "paused",
+      new Date().toISOString(),
+      subscription.razorpay_subscription_id,
+    ]);
+    res.json({ paused: true });
+  });
+  app.post("/api/billing/resume", auth, async (req, res) => {
+    if (!billingEnabled(config)) throw httpError(503, "Online payments are not configured yet.");
+    const subscription = await db.get(`
+      SELECT razorpay_subscription_id, status FROM billing_subscriptions
+      WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1
+    `, [req.userId]);
+    if (!subscription || subscription.status !== "paused") {
+      throw httpError(404, "No paused subscription was found.");
+    }
+    const result = await razorpayRequest(
+      config,
+      fetchImpl,
+      `/subscriptions/${encodeURIComponent(subscription.razorpay_subscription_id)}/resume`,
+      { method: "POST", body: { resume_at: "now" } },
+    );
+    const status = typeof result.status === "string" ? result.status : "active";
+    await db.run(`
+      UPDATE billing_subscriptions SET status = ?, updated_at = ?
+      WHERE razorpay_subscription_id = ?
+    `, [status, new Date().toISOString(), subscription.razorpay_subscription_id]);
+    if (["authenticated", "active"].includes(status)) {
+      await db.run("UPDATE users SET tier = 'pro' WHERE id = ?", [req.userId]);
+    }
+    res.json({ resumed: true });
   });
 
   app.use((_req, res) => res.status(404).json({ detail: "Not found." }));

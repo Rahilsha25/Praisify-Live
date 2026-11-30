@@ -8,6 +8,7 @@ import { API, errMsg } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
 
 const GOOGLE_ERRORS = {
+  account_deactivated: "This account is deactivated. Contact support to reactivate it.",
   google_not_configured: "Google sign-in is not configured yet. Please use email and password.",
   google_cancelled: "Google sign-in was cancelled.",
   google_invalid_state: "This Google sign-in link has expired. Please try again.",
