@@ -11,6 +11,8 @@ import { OnboardingChecklist } from "@/components/dashboard/OnboardingChecklist"
 import { WorkspaceShell } from "@/components/dashboard/WorkspaceShell";
 import { CollectionLinks } from "@/components/dashboard/CollectionLinks";
 import { BillingPage } from "@/components/billing/BillingPage";
+import { UpgradeDialog } from "@/components/billing/UpgradeDialog";
+import { ManagePlanDialog } from "@/components/billing/ManagePlanDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Check, Sparkles } from "lucide-react";
