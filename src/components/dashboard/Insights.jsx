@@ -1,11 +1,11 @@
 import { useState } from "react";
 import axios from "axios";
-import { BarChart3, Download, Link2, Plus, Star } from "lucide-react";
+import { BarChart3, Download, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { API, useAuthedApi } from "@/lib/api";
+import { API } from "@/lib/api";
 
 const FilterSelect = ({ label, value, onValueChange, children }) => (
   <label className="grid gap-1.5 text-xs font-semibold text-slate-600">
@@ -25,17 +25,8 @@ const StatCard = ({ label, value, hint }) => (
   </article>
 );
 
-function collectionUrl(profileId, sourceId) {
-  const url = new URL(`/submit/${profileId}`, window.location.origin);
-  url.searchParams.set("source", sourceId);
-  return url.toString();
-}
-
-export const Insights = ({ items, sources, profileId, filters, setFilters, onSourceCreated, onShareRecorded }) => {
-  const api = useAuthedApi();
-  const [sourceName, setSourceName] = useState("");
+export const Insights = ({ items, sources, filters, setFilters }) => {
   const [exportScope, setExportScope] = useState("filtered");
-  const [creatingSource, setCreatingSource] = useState(false);
   const [exporting, setExporting] = useState("");
   const average = items.length
     ? (items.reduce((sum, item) => sum + item.rating, 0) / items.length).toFixed(1)
@@ -58,23 +49,6 @@ export const Insights = ({ items, sources, profileId, filters, setFilters, onSou
 
   const updateFilter = (key) => (value) => setFilters((current) => ({ ...current, [key]: value }));
   const clearFilters = () => setFilters({ from: "", to: "", rating: "all", sourceId: "all", status: "all" });
-
-  const createSource = async (event) => {
-    event.preventDefault();
-    const name = sourceName.trim();
-    if (!name) return;
-    setCreatingSource(true);
-    try {
-      const source = await api("post", "/sources", { name });
-      onSourceCreated(source);
-      setSourceName("");
-      toast.success("Collection link created");
-    } catch (error) {
-      toast.error(error?.response?.data?.detail || "Could not create collection link");
-    } finally {
-      setCreatingSource(false);
-    }
-  };
 
   const downloadReport = async (format) => {
     setExporting(format);
@@ -110,22 +84,6 @@ export const Insights = ({ items, sources, profileId, filters, setFilters, onSou
       toast.error("Could not download the report. Please try again.");
     } finally {
       setExporting("");
-    }
-  };
-
-  const copyLink = async (sourceId) => {
-    try {
-      await navigator.clipboard.writeText(collectionUrl(profileId, sourceId));
-    } catch {
-      toast.error("Could not copy the collection link");
-      return;
-    }
-    try {
-      const progress = await api("post", "/onboarding/share-link");
-      onShareRecorded?.(progress);
-      toast.success("Collection link copied");
-    } catch {
-      toast.error("Link copied, but checklist progress could not be saved");
     }
   };
 
@@ -221,35 +179,6 @@ export const Insights = ({ items, sources, profileId, filters, setFilters, onSou
         </div>
       </section>
 
-      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2"><Link2 className="h-4 w-4 text-indigo-600" /><h3 className="font-display font-bold text-slate-950">Collection links</h3></div>
-            <p className="mt-1 text-sm text-slate-500">Create a separate link for each channel or campaign to compare where reviews come from.</p>
-          </div>
-          <form onSubmit={createSource} className="flex w-full gap-2 sm:w-auto">
-            <Input aria-label="Collection link name" maxLength={50} value={sourceName} onChange={(event) => setSourceName(event.target.value)}
-              placeholder="e.g. Instagram" className="min-w-0 rounded-xl sm:w-52" />
-            <Button type="submit" disabled={!profileId || creatingSource || !sourceName.trim() || sources.length >= 30} className="shrink-0 rounded-xl bg-indigo-600 hover:bg-indigo-700">
-              <Plus className="mr-1 h-4 w-4" />Create link
-            </Button>
-          </form>
-        </div>
-        <div className="mt-5 divide-y divide-slate-100">
-          {sources.map((source) => (
-            <div key={source.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-              <div className="min-w-0">
-                <p className="font-semibold text-slate-800">{source.name}</p>
-                <p className="text-xs text-slate-500">{source.review_count} review{source.review_count === 1 ? "" : "s"}</p>
-              </div>
-              <div className="flex max-w-full items-center gap-2">
-                <code className="max-w-[min(55vw,28rem)] truncate rounded-lg bg-slate-50 px-2.5 py-2 text-xs text-slate-600">{collectionUrl(profileId, source.id)}</code>
-                <Button type="button" size="sm" variant="outline" onClick={() => copyLink(source.id)} className="shrink-0 rounded-lg">Copy link</Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 };

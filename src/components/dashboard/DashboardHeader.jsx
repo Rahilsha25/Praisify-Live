@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Crown, LogOut, Sparkles, UserRound } from "lucide-react";
+import { Crown, LogOut, Menu, Sparkles, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ const TierBadge = ({ tier }) => (
   </span>
 );
 
-export const DashboardHeader = ({ profile, onUpgrade, onManage, onProfile }) => {
+export const DashboardHeader = ({ profile, pageTitle = "Overview", onUpgrade, onManage, onProfile, onOpenNavigation }) => {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
@@ -40,15 +40,24 @@ export const DashboardHeader = ({ profile, onUpgrade, onManage, onProfile }) => 
   };
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[#fbfaf7]/90 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 font-display text-xl font-extrabold text-white shadow-md shadow-indigo-600/20">p</span>
-          <div>
-            <h1 className="font-display text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl" data-testid="dashboard-title">
-              Praisify<span className="text-amber-500">.</span>
+    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
+      <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onOpenNavigation}
+            className="h-9 w-9 shrink-0 text-slate-600 md:hidden"
+            aria-label="Open workspace navigation"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-base font-bold tracking-tight text-slate-950 sm:text-lg" data-testid="dashboard-title">
+              {pageTitle}
             </h1>
-            <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Your studio</p>
+            <p className="hidden text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400 sm:block">Praisify workspace</p>
           </div>
         </div>
         <DropdownMenu>

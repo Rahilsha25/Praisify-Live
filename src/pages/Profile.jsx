@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
-import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { ProfileSection } from "@/components/dashboard/ProfileSection";
+import { WorkspaceShell } from "@/components/dashboard/WorkspaceShell";
 import { ManagePlanDialog } from "@/components/billing/ManagePlanDialog";
 import { UpgradeDialog } from "@/components/billing/UpgradeDialog";
 import { Button } from "@/components/ui/button";
@@ -34,20 +34,18 @@ export default function Profile() {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#fbfaf7]">
-      <div className="pointer-events-none absolute -left-40 top-48 h-80 w-80 rounded-full bg-violet-100/60 blur-3xl" />
-      <div className="pointer-events-none absolute -right-36 top-[30rem] h-96 w-96 rounded-full bg-amber-100/40 blur-3xl" />
-      <DashboardHeader
-        profile={profile}
-        onUpgrade={() => setUpgradeOpen(true)}
-        onManage={() => setManageOpen(true)}
-        onProfile={() => navigate("/profile")}
-      />
-      <main className="relative mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
+    <WorkspaceShell
+      profile={profile}
+      pageTitle="Settings"
+      onUpgrade={() => setUpgradeOpen(true)}
+      onManage={() => setManageOpen(true)}
+      onProfile={() => navigate("/profile")}
+    >
+      <main className="mx-auto max-w-5xl space-y-8">
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600">Account settings</p>
-            <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-slate-950">Profile</h1>
+            <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-slate-950">Settings</h1>
             <p className="mt-2 text-sm text-slate-600">Manage your account, subscription, and data preferences.</p>
           </div>
           <Button asChild variant="outline" className="w-fit rounded-full border-slate-200 bg-white">
@@ -72,6 +70,6 @@ export default function Profile() {
       </main>
       <UpgradeDialog open={upgradeOpen} onOpenChange={setUpgradeOpen} email={profile?.email} onUpgraded={load} />
       <ManagePlanDialog open={manageOpen} onOpenChange={setManageOpen} profile={profile} onChanged={load} />
-    </div>
+    </WorkspaceShell>
   );
 }

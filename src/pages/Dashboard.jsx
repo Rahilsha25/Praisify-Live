@@ -1,34 +1,52 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useAuthedApi } from "@/lib/api";
-import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { useNavigate, useLocation, Navigate } from "react-router-dom";
+import { useAuthedApi, errMsg } from "@/lib/api";
 import { QuickActions } from "@/components/dashboard/QuickActions";
 import { TestimonialsTable } from "@/components/dashboard/TestimonialsTable";
 import { Insights } from "@/components/dashboard/Insights";
 import { FormBuilder } from "@/components/dashboard/FormBuilder";
 import { WidgetStudio } from "@/components/dashboard/WidgetStudio";
 import { OnboardingChecklist } from "@/components/dashboard/OnboardingChecklist";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BarChart3, Check, MessageSquareQuote, PenLine, LayoutTemplate, Sparkles } from "lucide-react";
-import { UpgradeDialog } from "@/components/billing/UpgradeDialog";
-import { ManagePlanDialog } from "@/components/billing/ManagePlanDialog";
-import { useNavigate } from "react-router-dom";
+import { WorkspaceShell } from "@/components/dashboard/WorkspaceShell";
+import { CollectionLinks } from "@/components/dashboard/CollectionLinks";
+import { BillingPage } from "@/components/billing/BillingPage";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Check, Sparkles } from "lucide-react";
 
-const TABS = [
-  { value: "insights", label: "Insights & Reports", icon: BarChart3 },
-  { value: "testimonials", label: "Testimonials", icon: MessageSquareQuote },
-  { value: "form", label: "Form Builder", icon: PenLine },
-  { value: "widget", label: "Widget Studio", icon: LayoutTemplate },
-];
+const PAGES = {
+  "/dashboard": { title: "Overview", key: "overview" },
+  "/dashboard/testimonials": { title: "Testimonials", key: "testimonials" },
+  "/dashboard/forms": { title: "Forms", key: "forms" },
+  "/dashboard/collection-links": { title: "Collection Links", key: "collection-links" },
+  "/dashboard/widget": { title: "Widget Studio", key: "widget" },
+  "/dashboard/analytics": { title: "Analytics & Reports", key: "analytics" },
+  "/dashboard/billing": { title: "Billing & Subscription", key: "billing" },
+};
+
+function PageLoading() {
+  return (
+    <div role="status" aria-label="Loading workspace" className="space-y-4">
+      <Skeleton className="h-36 rounded-3xl bg-slate-200/70" />
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Skeleton className="h-24 rounded-2xl bg-slate-200/70" />
+        <Skeleton className="h-24 rounded-2xl bg-slate-200/70" />
+        <Skeleton className="h-24 rounded-2xl bg-slate-200/70" />
+      </div>
+    </div>
+  );
+}
 
 export default function Dashboard() {
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const api = useAuthedApi();
   const [profile, setProfile] = useState(null);
   const [items, setItems] = useState([]);
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("insights");
+  const [loadError, setLoadError] = useState("");
   const [filters, setFilters] = useState({
     from: "",
     to: "",
@@ -37,8 +55,9 @@ export default function Dashboard() {
     status: "all",
   });
 
-  // Load the owner's profile (created on first visit) and all their testimonials.
   const load = useCallback(async () => {
+    setLoadError("");
+    setLoading(true);
     try {
       const [me, list, sourceList] = await Promise.all([
         api("get", "/me"),
@@ -48,8 +67,10 @@ export default function Dashboard() {
       setProfile(me);
       setItems(list);
       setSources(sourceList);
-    } catch {
-      toast.error("Could not load your dashboard");
+    } catch (error) {
+      const message = errMsg(error, "Could not load your workspace.");
+      setLoadError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -60,12 +81,13 @@ export default function Dashboard() {
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const openUpgrade = () => setUpgradeOpen(true);
-  // Return from Razorpay redirect flows with ?upgrade=1 to reopen the dialog.
-  useEffect(() => { if (new URLSearchParams(window.location.search).get("upgrade")) setUpgradeOpen(true); }, []);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("upgrade")) setUpgradeOpen(true);
+  }, []);
 
-  const toggleApproval = async (t) => {
-    const updated = await api("patch", `/testimonials/${t.id}`, { is_approved: !t.is_approved });
-    setItems((prev) => prev.map((x) => (x.id === t.id ? updated : x)));
+  const toggleApproval = async (testimonial) => {
+    const updated = await api("patch", `/testimonials/${testimonial.id}`, { is_approved: !testimonial.is_approved });
+    setItems((previous) => previous.map((item) => (item.id === testimonial.id ? updated : item)));
     toast.success(updated.is_approved
       ? updated.public_display_consent
         ? "Approved and eligible for public display"
@@ -73,11 +95,11 @@ export default function Dashboard() {
       : "Hidden from widget");
   };
 
-  const remove = async (t) => {
-    await api("delete", `/testimonials/${t.id}`);
-    setItems((prev) => prev.filter((x) => x.id !== t.id));
-    if (t.source_id) {
-      setSources((prev) => prev.map((source) => source.id === t.source_id
+  const remove = async (testimonial) => {
+    await api("delete", `/testimonials/${testimonial.id}`);
+    setItems((previous) => previous.filter((item) => item.id !== testimonial.id));
+    if (testimonial.source_id) {
+      setSources((previous) => previous.map((source) => source.id === testimonial.source_id
         ? { ...source, review_count: Math.max(0, source.review_count - 1) }
         : source));
     }
@@ -102,90 +124,100 @@ export default function Dashboard() {
   const hasFilters = Boolean(filters.from || filters.to || filters.rating !== "all"
     || filters.sourceId !== "all" || filters.status !== "all");
 
+  const currentPath = pathname.replace(/\/+$/, "") || "/dashboard";
+  const page = PAGES[currentPath];
+  if (!page) return <Navigate to="/dashboard" replace />;
+
+  const recordShare = (progress) => setProfile((current) => ({ ...current, ...progress }));
+  const openPage = (target) => navigate(target);
+
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#fbfaf7]" data-testid="dashboard-page">
-      <div className="pointer-events-none absolute -left-40 top-48 h-80 w-80 rounded-full bg-violet-100/60 blur-3xl" />
-      <div className="pointer-events-none absolute -right-36 top-[30rem] h-96 w-96 rounded-full bg-amber-100/40 blur-3xl" />
-      <DashboardHeader
-        profile={profile}
-        onUpgrade={openUpgrade}
-        onManage={() => setManageOpen(true)}
-        onProfile={() => navigate("/profile")}
-      />
+    <WorkspaceShell
+      profile={profile}
+      pageTitle={page.title}
+      onUpgrade={openUpgrade}
+      onManage={() => setManageOpen(true)}
+      onProfile={() => navigate("/profile")}
+    >
+      {loading ? <PageLoading /> : loadError ? (
+        <section className="rounded-2xl border border-red-200 bg-white p-6" role="alert">
+          <p className="text-sm text-red-800">{loadError}</p>
+          <Button variant="outline" onClick={load} className="mt-4">Try again</Button>
+        </section>
+      ) : (
+        <>
+          {page.key === "overview" && (
+            <main className="space-y-6 lg:space-y-8" data-testid="dashboard-page">
+              <section className="relative overflow-hidden rounded-[1.5rem] border border-indigo-100 bg-gradient-to-br from-white via-white to-indigo-50/80 p-6 shadow-sm sm:p-8" data-testid="dashboard-welcome">
+                <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-indigo-100/70 blur-2xl" />
+                <div className="relative flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
+                  <div className="max-w-2xl">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-100 bg-white/80 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-700">
+                      <Sparkles className="h-3 w-3 text-amber-500" /> Your testimonial studio
+                    </span>
+                    <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Your customer stories, ready to shine.</h2>
+                    <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">Collect kind words, choose what goes live, and put your best feedback where customers can see it.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2" aria-label="Testimonial summary">
+                    <div className="rounded-xl border border-white bg-white/90 px-4 py-3 shadow-sm">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Collected</p>
+                      <p className="mt-1 font-display text-2xl font-bold leading-none text-slate-950">{items.length}</p>
+                    </div>
+                    <div className="rounded-xl border border-white bg-white/90 px-4 py-3 shadow-sm">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Approved</p>
+                      <p className="mt-1 flex items-center gap-1 font-display text-2xl font-bold leading-none text-emerald-700"><Check className="h-4 w-4" />{approvedCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-white bg-white/90 px-4 py-3 shadow-sm">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">To review</p>
+                      <p className="mt-1 font-display text-2xl font-bold leading-none text-amber-700">{pendingCount}</p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <OnboardingChecklist
+                profile={profile}
+                items={items}
+                onOpenTab={(tab) => openPage({
+                  testimonials: "/dashboard/testimonials",
+                  form: "/dashboard/forms",
+                  widget: "/dashboard/widget",
+                }[tab] || "/dashboard")}
+                onShare={() => document.getElementById("quick-actions")?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                onRefresh={load}
+              />
+              <QuickActions profile={profile} sources={sources} onShareRecorded={recordShare} />
+            </main>
+          )}
+          {page.key === "testimonials" && (
+            <TestimonialsTable
+              items={filteredItems}
+              totalCount={items.length}
+              loading={loading}
+              onToggle={toggleApproval}
+              onDelete={remove}
+              tier={profile.tier}
+              onUpgrade={openUpgrade}
+              hasFilters={hasFilters}
+            />
+          )}
+          {page.key === "forms" && <FormBuilder profile={profile} onSaved={setProfile} onUpgrade={openUpgrade} />}
+          {page.key === "widget" && <WidgetStudio profile={profile} items={items} onSaved={setProfile} onUpgrade={openUpgrade} />}
+          {page.key === "analytics" && (
+            <Insights items={filteredItems} sources={sources} filters={filters} setFilters={setFilters} />
+          )}
+          {page.key === "collection-links" && (
+            <CollectionLinks
+              profileId={profile.id}
+              sources={sources}
+              onSourceCreated={(source) => setSources((previous) => [...previous, source])}
+              onShareRecorded={recordShare}
+            />
+          )}
+          {page.key === "billing" && <BillingPage profile={profile} onChanged={load} />}
+        </>
+      )}
       <UpgradeDialog open={upgradeOpen} onOpenChange={setUpgradeOpen} email={profile?.email} onUpgraded={load} />
       <ManagePlanDialog open={manageOpen} onOpenChange={setManageOpen} profile={profile} onChanged={load} />
-      <main className="relative mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 sm:py-10 lg:space-y-10">
-        <section className="relative overflow-hidden rounded-[1.75rem] border border-indigo-100 bg-gradient-to-br from-white via-white to-indigo-50/80 p-6 shadow-[0_24px_70px_-45px_rgba(79,70,229,0.28)] sm:p-8" data-testid="dashboard-welcome">
-          <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-indigo-100/70 blur-2xl" />
-          <div className="relative flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-            <div className="max-w-2xl">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-100 bg-white/80 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-700">
-                <Sparkles className="h-3 w-3 text-amber-500" /> Your testimonial studio
-              </span>
-              <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Your customer stories, ready to shine.</h2>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">Collect kind words, choose what goes live, and put your best feedback where customers can see it.</p>
-            </div>
-            {profile && (
-              <div className="flex flex-wrap gap-2" aria-label="Testimonial summary">
-                <div className="rounded-2xl border border-white bg-white/80 px-4 py-3 shadow-sm">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Collected</p>
-                  <p className="mt-1 font-display text-2xl font-bold leading-none text-slate-950">{items.length}</p>
-                </div>
-                <div className="rounded-2xl border border-white bg-white/80 px-4 py-3 shadow-sm">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Approved</p>
-                  <p className="mt-1 flex items-center gap-1 font-display text-2xl font-bold leading-none text-emerald-700"><Check className="h-4 w-4" />{approvedCount}</p>
-                </div>
-                <div className="rounded-2xl border border-white bg-white/80 px-4 py-3 shadow-sm">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">To review</p>
-                  <p className="mt-1 font-display text-2xl font-bold leading-none text-amber-700">{pendingCount}</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-        {profile && (
-          <OnboardingChecklist
-            profile={profile}
-            items={items}
-            onOpenTab={setActiveTab}
-            onShare={() => document.getElementById("quick-actions")?.scrollIntoView({ behavior: "smooth", block: "center" })}
-            onRefresh={load}
-          />
-        )}
-        {profile && (
-          <QuickActions
-            profile={profile}
-            sources={sources}
-            onShareRecorded={(progress) => setProfile((current) => ({ ...current, ...progress }))}
-          />
-        )}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-2xl border border-slate-200/80 bg-white/80 p-1.5 shadow-sm sm:w-auto" data-testid="dashboard-tabs">
-            {TABS.map(({ value, label, icon: Icon }) => (
-              <TabsTrigger key={value} value={value} data-testid={`tab-${value}`}
-                className="flex-1 rounded-xl px-3 py-2.5 text-xs text-slate-600 hover:bg-slate-50 hover:text-slate-950 data-[state=active]:bg-indigo-600 data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-indigo-600/15 sm:flex-none sm:px-5 sm:text-sm">
-                <Icon className="mr-2 h-4 w-4" />{label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          <TabsContent value="insights">
-            <Insights
-              items={filteredItems}
-              sources={sources}
-              profileId={profile?.id}
-              filters={filters}
-              setFilters={setFilters}
-              onSourceCreated={(source) => setSources((prev) => [...prev, source])}
-              onShareRecorded={(progress) => setProfile((current) => ({ ...current, ...progress }))}
-            />
-          </TabsContent>
-          <TabsContent value="testimonials">
-            <TestimonialsTable items={filteredItems} totalCount={items.length} loading={loading} onToggle={toggleApproval} onDelete={remove} tier={profile?.tier} onUpgrade={openUpgrade} hasFilters={hasFilters} />
-          </TabsContent>
-          <TabsContent value="form">{profile && <FormBuilder profile={profile} onSaved={setProfile} onUpgrade={openUpgrade} />}</TabsContent>
-          <TabsContent value="widget">{profile && <WidgetStudio profile={profile} items={items} onSaved={setProfile} onUpgrade={openUpgrade} />}</TabsContent>
-        </Tabs>
-      </main>
-    </div>
+    </WorkspaceShell>
   );
 }

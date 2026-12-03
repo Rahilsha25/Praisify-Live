@@ -28,6 +28,7 @@ const AppRoutes = () => {
         <Route path="/sign-in/*" element={<AuthRoute mode="sign-in" />} />
         <Route path="/sign-up/*" element={<AuthRoute mode="sign-up" />} />
         <Route path="/dashboard" element={<DashboardRoute />} />
+        <Route path="/dashboard/*" element={<DashboardRoute />} />
         <Route path="/profile" element={<ProfileRoute />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
