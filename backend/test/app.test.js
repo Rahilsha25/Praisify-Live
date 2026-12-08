@@ -595,6 +595,44 @@ describe("Praisify API", () => {
     ]);
   });
 
+  it("allows renewal after a scheduled cancellation period ends", async () => {
+    let subscriptionCreated = false;
+    app = createApp({
+      db,
+      config: razorpayConfig,
+      sendEmailImpl: async (message) => sentEmails.push(message),
+      fetchImpl: async (url, options) => {
+        assert.equal(url, "https://api.razorpay.com/v1/subscriptions");
+        assert.equal(options.method, "POST");
+        subscriptionCreated = true;
+        return { ok: true, json: async () => ({ id: "sub_renewed_1", status: "created" }) };
+      },
+    });
+    client = request.agent(app);
+    const account = await signUp();
+    const now = new Date().toISOString();
+    const past = Math.floor(Date.now() / 1000) - 60;
+    const future = Math.floor(Date.now() / 1000) + 60;
+    await db.run("UPDATE users SET tier = 'pro' WHERE id = ?", [account.body.user.id]);
+    await db.run(`
+      INSERT INTO billing_subscriptions (
+        razorpay_subscription_id, user_id, plan, status, pro_until, cancel_at_period_end, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `, ["sub_ended_1", account.body.user.id, "monthly", "active", future, 1, now, now]);
+
+    await client.post("/api/billing/subscribe")
+      .send({ plan: "annual" })
+      .expect(409);
+    await db.run("UPDATE billing_subscriptions SET pro_until = ? WHERE razorpay_subscription_id = ?", [past, "sub_ended_1"]);
+    await client.get("/api/me")
+      .expect(200)
+      .expect(({ body }) => assert.equal(body.tier, "free"));
+    await client.post("/api/billing/subscribe")
+      .send({ plan: "annual" })
+      .expect(201);
+    assert.equal(subscriptionCreated, true);
+  });
+
   it("cancels the payment subscription and cascades account deletion", async () => {
     let cancellationBody;
     app = createApp({

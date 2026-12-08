@@ -20,8 +20,13 @@ export function BillingPage({ profile, onChanged }) {
   const billing = profile?.billing;
   const status = subscriptionStatus(billing);
   const planName = billing ? PRICING[billing.plan]?.label || "Pro" : "Free";
-  const needsUpgrade = profile?.tier !== "pro"
-    && (!billing || ["cancelled", "completed", "expired"].includes(billing.status));
+  const billingEnded = billing
+    && ["cancelled", "completed", "expired", "halted"].includes(billing.status)
+    && (!billing.pro_until || billing.pro_until <= Date.now() / 1000);
+  const scheduledCancellationEnded = billing?.cancel_at_period_end
+    && billing.pro_until
+    && billing.pro_until <= Date.now() / 1000;
+  const needsUpgrade = !billing || billingEnded || scheduledCancellationEnded;
 
   return (
     <>
@@ -67,7 +72,7 @@ export function BillingPage({ profile, onChanged }) {
         <div className="mt-6 flex flex-wrap gap-3">
           {needsUpgrade ? (
             <Button onClick={() => setUpgradeOpen(true)} className="rounded-xl bg-indigo-600 hover:bg-indigo-700" data-testid="billing-upgrade">
-              <Sparkles className="h-4 w-4" /> Explore Pro
+              <Sparkles className="h-4 w-4" /> {billing ? "Renew Pro" : "Explore Pro"}
             </Button>
           ) : billing ? (
             <Button variant="outline" onClick={() => setManageOpen(true)} className="rounded-xl" data-testid="billing-manage">

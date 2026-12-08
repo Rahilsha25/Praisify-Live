@@ -154,10 +154,21 @@ async function getProfile(db, userId) {
     FROM billing_subscriptions WHERE user_id = ?
     ORDER BY updated_at DESC LIMIT 1
   `, [userId]);
+  const now = Math.floor(Date.now() / 1000);
+  const billingEnded = billing
+    && ["cancelled", "completed", "expired", "halted"].includes(billing.status)
+    && (!billing.pro_until || billing.pro_until <= now);
+  const scheduledCancellationEnded = billing?.cancel_at_period_end
+    && billing.pro_until
+    && billing.pro_until <= now;
+  const tier = billingEnded || scheduledCancellationEnded ? "free" : row.tier;
+  if (tier !== row.tier) {
+    await db.run("UPDATE users SET tier = 'free' WHERE id = ?", [userId]);
+  }
   return {
     id: row.id,
     email: row.email,
-    tier: row.tier,
+    tier,
     accepting: Boolean(row.accepting),
     form_settings: JSON.parse(row.form_settings),
     widget_settings: JSON.parse(row.widget_settings),
@@ -1051,13 +1062,22 @@ export function createApp({
     if (!billingEnabled(config)) throw httpError(503, "Online payments are not configured yet.");
     const { plan } = parsedBody(z.object({ plan: z.enum(["monthly", "annual"]) }), req.body);
     const existing = await db.get(`
-      SELECT status, pro_until FROM billing_subscriptions
+      SELECT status, pro_until, cancel_at_period_end FROM billing_subscriptions
       WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1
     `, [req.userId]);
+    const now = Math.floor(Date.now() / 1000);
+    const periodStillActive = existing?.pro_until > now;
+    const terminalStatus = existing && ["cancelled", "completed", "expired", "halted"].includes(existing.status);
+    const cancellationEnded = existing?.cancel_at_period_end
+      && existing.pro_until
+      && existing.pro_until <= now;
+    const cancellationStillActive = periodStillActive
+      && (existing.cancel_at_period_end || terminalStatus);
     if (existing && (
-      ["authenticated", "active"].includes(existing.status)
-      || ["pending", "paused"].includes(existing.status)
-        && (existing.status === "paused" || existing.pro_until > Math.floor(Date.now() / 1000))
+      ["authenticated", "active"].includes(existing.status) && !cancellationEnded
+      || existing.status === "paused"
+      || existing.status === "pending" && periodStillActive
+      || cancellationStillActive
     )) {
       throw httpError(409, "You already have an active or pending subscription.");
     }

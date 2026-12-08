@@ -73,7 +73,7 @@ export const ManagePlanDialog = ({ open, onOpenChange, profile, onChanged }) => 
       <DialogContent className="max-w-md" data-testid="manage-plan-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-display text-xl"><Crown className="h-5 w-5 text-amber-500" />Praisify Pro</DialogTitle>
-          <DialogDescription>{b ? `${PRICING[b.plan].label} plan` : "Pro plan"}</DialogDescription>
+          <DialogDescription>{b ? `${PRICING[b.plan]?.label || "Pro"} plan` : "Pro plan"}</DialogDescription>
         </DialogHeader>
         <p className="text-sm text-slate-700" data-testid="plan-status">{b ? statusLine(b) : "Active."}</p>
         {b && !cancelled && (
